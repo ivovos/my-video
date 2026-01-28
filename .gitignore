@@ -37,3 +37,17 @@ next-env.d.ts
 out/
 .env
 build
+
+# AI/editor configs
+.agent/
+.agents/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.opencode/
+.windsurf/
+.mcp.json
+
+# output
+output/
