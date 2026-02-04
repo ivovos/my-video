@@ -4,6 +4,8 @@ import { DynamicComp } from "./DynamicComp";
 import { ElectricTwinIntro } from "./ElectricTwinIntro";
 import { ProductUIDemo } from "./ProductUIDemo";
 import { ProductUIDemoV2 } from "./ProductUIDemoV2";
+import { FocusGroups } from "./FocusGroups";
+import { FocusGroupsSwipe } from "./FocusGroupsSwipe";
 
 const defaultCode = `import { AbsoluteFill } from "remotion";
 export const MyAnimation = () => <AbsoluteFill style={{ backgroundColor: "#000" }} />;`;
@@ -23,6 +25,22 @@ export const RemotionRoot: React.FC = () => {
         id="ProductUIDemoV2"
         component={ProductUIDemoV2}
         durationInFrames={540}
+        fps={30}
+        width={2160}
+        height={2160}
+      />
+      <Composition
+        id="FocusGroups"
+        component={FocusGroups}
+        durationInFrames={900}
+        fps={30}
+        width={2160}
+        height={2160}
+      />
+      <Composition
+        id="FocusGroupsSwipe"
+        component={FocusGroupsSwipe}
+        durationInFrames={480}
         fps={30}
         width={2160}
         height={2160}

@@ -1,0 +1,1549 @@
+import {
+  useCurrentFrame,
+  AbsoluteFill,
+  spring,
+  useVideoConfig,
+  interpolate,
+} from "remotion";
+import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
+import { useEffect } from "react";
+import { ChevronDown } from "lucide-react";
+
+const { fontFamily: interFont } = loadInter();
+
+// Load Cabinet Grotesk from CDN
+const loadCabinetGrotesk = () => {
+  if (typeof document !== "undefined") {
+    const linkId = "cabinet-grotesk-font";
+    if (!document.getElementById(linkId)) {
+      const link = document.createElement("link");
+      link.id = linkId;
+      link.href = "https://fonts.cdnfonts.com/css/cabinet-grotesk";
+      link.rel = "stylesheet";
+      document.head.appendChild(link);
+    }
+  }
+};
+
+const CABINET_FONT = "'Cabinet Grotesk', sans-serif";
+
+// Colors
+const COLORS = {
+  purple: "#6E42F7",
+  purpleDark: "#2a0698",
+  purpleLight: "#e5defe",
+  purpleLighter: "#e4ddfd",
+  black: "#000000",
+  white: "#FFFFFF",
+  gray: "#f5f5f5",
+  textDark: "#313131",
+  textMuted: "#78716c",
+  p1Badge: "#F5D5D0",
+  p1BadgeText: "#8B6B66",
+  p2Badge: "#C5C9A4",
+  p2BadgeText: "#5C5F4A",
+  cardBorder: "#e4e4e7",
+  glassBg: "rgba(255, 255, 255, 0.2)",
+};
+
+// UI Scale factor for 2160x2160 canvas
+const UI_SCALE = 2.4;
+
+// Scene durations (in frames at 30fps)
+const SLIDE_DURATION = 120; // 4 seconds per slide
+const TRANSITION_DURATION = 20; // ~0.67 seconds for swipe
+
+// Spring configurations
+const SPRING_CONFIGS = {
+  smooth: { damping: 200 },
+  snappy: { damping: 20, stiffness: 200 },
+  swipe: { damping: 30, stiffness: 150 },
+};
+
+// iOS Liquid Glass Card wrapper
+const GlassCard = ({
+  children,
+  width = 644,
+  innerPadding = "24px 22px",
+  outerRadius = 30,
+  innerRadius = 20,
+}: {
+  children: React.ReactNode;
+  width?: number;
+  innerPadding?: string | number;
+  outerRadius?: number;
+  innerRadius?: number;
+}) => {
+  const BORDER_WIDTH = 10;
+
+  return (
+    <div
+      style={{
+        width,
+        padding: BORDER_WIDTH,
+        borderRadius: outerRadius,
+        backgroundColor: COLORS.glassBg,
+        backdropFilter: "blur(20px)",
+        WebkitBackdropFilter: "blur(20px)",
+        boxShadow: `
+          0px 3.446px 3.446px rgba(0, 0, 0, 0.12),
+          0px 8.614px 31.872px rgba(0, 0, 0, 0.12)
+        `,
+        isolation: "isolate",
+        willChange: "transform",
+        transform: "translateZ(0)",
+      }}
+    >
+      <div
+        style={{
+          backgroundColor: "#FFFFFF",
+          borderRadius: innerRadius,
+          boxShadow: "0px 1.378px 2.757px rgba(0, 0, 0, 0.05)",
+          padding: innerPadding,
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
+// Get badge colors based on participant number
+const getBadgeColors = (label: string) => {
+  if (label === "P1") return { bg: COLORS.p1Badge, text: COLORS.p1BadgeText };
+  if (label === "P2") return { bg: COLORS.p2Badge, text: COLORS.p2BadgeText };
+  return { bg: COLORS.p2Badge, text: COLORS.p2BadgeText };
+};
+
+// Participant Badge
+const ParticipantBadge = ({
+  label,
+  size = 32,
+}: {
+  label: string;
+  size?: number;
+}) => {
+  const colors = getBadgeColors(label);
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        backgroundColor: colors.bg,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontFamily: interFont,
+        fontSize: size * 0.45,
+        fontWeight: 600,
+        color: colors.text,
+        flexShrink: 0,
+      }}
+    >
+      {label}
+    </div>
+  );
+};
+
+// Animated headline with fade in + upward movement
+const AnimatedHeadline = ({
+  text,
+  color = COLORS.white,
+  highlightWords = [],
+  highlightColor = COLORS.purple,
+  fontSize = 72,
+  width = 908,
+  delay = 0,
+}: {
+  text: string;
+  color?: string;
+  highlightWords?: string[];
+  highlightColor?: string;
+  fontSize?: number;
+  width?: number;
+  delay?: number;
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const words = text.split(" ");
+
+  const progress = spring({
+    frame: Math.max(0, frame - delay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+  const y = interpolate(progress, [0, 1], [20, 0]);
+
+  return (
+    <div
+      style={{
+        fontFamily: CABINET_FONT,
+        fontSize,
+        fontWeight: 700,
+        color,
+        letterSpacing: "-0.03em",
+        lineHeight: 0.9,
+        width,
+        opacity: progress,
+        transform: `translateY(${y}px)`,
+        whiteSpace: "pre-wrap",
+      }}
+    >
+      {words.map((word, i) => {
+        const isHighlighted = highlightWords.some(
+          (hw) => word.toLowerCase().includes(hw.toLowerCase())
+        );
+        return (
+          <span
+            key={i}
+            style={{ color: isHighlighted ? highlightColor : color }}
+          >
+            {word}{i < words.length - 1 ? " " : ""}
+          </span>
+        );
+      })}
+    </div>
+  );
+};
+
+// Discussion Card Component
+const DiscussionCard = ({
+  showFollowUp = false,
+  animationDelay = 0,
+  highlightProgress = 0,
+}: {
+  showFollowUp?: boolean;
+  animationDelay?: number;
+  highlightProgress?: number;
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  // Frame and tabs enter together
+  const cardEntrance = spring({
+    frame: Math.max(0, frame - animationDelay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+  const cardY = interpolate(cardEntrance, [0, 1], [30, 0]);
+
+  // Question appears after frame
+  const questionDelay = animationDelay + 15;
+  const questionProgress = spring({
+    frame: Math.max(0, frame - questionDelay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  // P1 appears after question
+  const p1Delay = questionDelay + 12;
+  const p1Progress = spring({
+    frame: Math.max(0, frame - p1Delay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  // P2 appears after P1
+  const p2Delay = p1Delay + 15;
+  const p2Progress = spring({
+    frame: Math.max(0, frame - p2Delay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  // Q2 appears after P2
+  const q2Delay = p2Delay + 18;
+  const q2Progress = spring({
+    frame: Math.max(0, frame - q2Delay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  // P2 Q2 response
+  const p2q2Delay = q2Delay + 12;
+  const p2q2Progress = spring({
+    frame: Math.max(0, frame - p2q2Delay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  // Q3 appears
+  const q3Delay = p2q2Delay + 15;
+  const q3Progress = spring({
+    frame: Math.max(0, frame - q3Delay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  // P2 Q3 response
+  const p2q3Delay = q3Delay + 12;
+  const p2q3Progress = spring({
+    frame: Math.max(0, frame - p2q3Delay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  return (
+    <div
+      style={{
+        transform: `translateY(${cardY}px)`,
+        opacity: Math.min(cardEntrance, 0.9999),
+      }}
+    >
+      <GlassCard width={720} innerPadding="0" outerRadius={24} innerRadius={16}>
+        {/* Header */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "18px 24px",
+            borderBottom: `1px solid ${COLORS.cardBorder}`,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                backgroundColor: COLORS.purpleLight,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" stroke={COLORS.purple} strokeWidth="2" strokeLinecap="round" />
+                <circle cx="9" cy="7" r="4" stroke={COLORS.purple} strokeWidth="2" />
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" stroke={COLORS.purple} strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </div>
+            <span style={{ fontFamily: interFont, fontSize: 18, fontWeight: 600, color: COLORS.textDark }}>
+              Dry January Focus Group
+            </span>
+          </div>
+          <button
+            style={{
+              padding: "8px 16px",
+              backgroundColor: COLORS.textDark,
+              color: COLORS.white,
+              borderRadius: 8,
+              fontFamily: interFont,
+              fontSize: 14,
+              fontWeight: 500,
+              border: "none",
+            }}
+          >
+            Done
+          </button>
+        </div>
+
+        {/* Tabs */}
+        <div
+          style={{
+            display: "flex",
+            gap: 24,
+            padding: "14px 24px",
+            borderBottom: `1px solid ${COLORS.cardBorder}`,
+          }}
+        >
+          {["Discussion", "Summary", "Panel Participants"].map((tab, i) => (
+            <span
+              key={tab}
+              style={{
+                fontFamily: interFont,
+                fontSize: 15,
+                fontWeight: i === 0 ? 600 : 400,
+                color: i === 0 ? COLORS.textDark : COLORS.textMuted,
+                borderBottom: i === 0 ? `2px solid ${COLORS.textDark}` : "none",
+                paddingBottom: 6,
+              }}
+            >
+              {tab}
+            </span>
+          ))}
+        </div>
+
+        {/* Content */}
+        <div style={{ padding: "32px 32px" }}>
+          {!showFollowUp ? (
+            <>
+              {/* Question */}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  marginBottom: 18,
+                  opacity: questionProgress,
+                  transform: `translateY(${interpolate(questionProgress, [0, 1], [10, 0])}px)`,
+                }}
+              >
+                <span style={{ fontFamily: interFont, fontSize: 15, fontWeight: 500, color: COLORS.textDark }}>
+                  Q1. Are you doing Dry January?
+                </span>
+                <span style={{ fontFamily: interFont, fontSize: 13, color: COLORS.textMuted }}>
+                  Copy responses
+                </span>
+              </div>
+
+              {/* P1 Response */}
+              <div
+                style={{
+                  display: "flex",
+                  gap: 12,
+                  marginBottom: 18,
+                  opacity: p1Progress,
+                  transform: `translateY(${interpolate(p1Progress, [0, 1], [10, 0])}px)`,
+                }}
+              >
+                <ParticipantBadge label="P1" size={32} />
+                <p style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textDark, lineHeight: 1.5, margin: 0 }}>
+                  No, I'm not. I have a glass of wine with dinner most evenings and I don't see any reason to change that.
+                </p>
+              </div>
+
+              {/* P2 Response */}
+              <div
+                style={{
+                  display: "flex",
+                  gap: 12,
+                  marginBottom: 18,
+                  opacity: p2Progress,
+                  transform: `translateY(${interpolate(p2Progress, [0, 1], [10, 0])}px)`,
+                }}
+              >
+                <ParticipantBadge label="P2" size={32} />
+                <p style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textDark, lineHeight: 1.5, margin: 0 }}>
+                  I'm giving it a go this year, actually. At my age, I think it's important to look after yourself where you can. I've been reading about the health benefits – better sleep, liver function, all that. Even just a month off can make a real difference. It's tougher than I expected, mind you, but I'm sticking with it.
+                </p>
+              </div>
+
+              {/* Q2 */}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  marginBottom: 18,
+                  opacity: q2Progress,
+                  transform: `translateY(${interpolate(q2Progress, [0, 1], [10, 0])}px)`,
+                }}
+              >
+                <span style={{ fontFamily: interFont, fontSize: 15, fontWeight: 500, color: COLORS.textDark }}>
+                  Q2. What made you decide to try it this year?
+                </span>
+              </div>
+
+              {/* P2 Q2 Response */}
+              <div
+                style={{
+                  display: "flex",
+                  gap: 12,
+                  marginBottom: 18,
+                  opacity: p2q2Progress,
+                  transform: `translateY(${interpolate(p2q2Progress, [0, 1], [10, 0])}px)`,
+                }}
+              >
+                <ParticipantBadge label="P2" size={32} />
+                <p style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textDark, lineHeight: 1.5, margin: 0 }}>
+                  My doctor mentioned it at my last check-up. Plus I've noticed I don't sleep as well after a few drinks, and at my age, good sleep is important.
+                </p>
+              </div>
+
+              {/* Q3 */}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  marginBottom: 18,
+                  opacity: q3Progress,
+                  transform: `translateY(${interpolate(q3Progress, [0, 1], [10, 0])}px)`,
+                }}
+              >
+                <span style={{ fontFamily: interFont, fontSize: 15, fontWeight: 500, color: COLORS.textDark }}>
+                  Q3. How are you finding it so far?
+                </span>
+              </div>
+
+              {/* P2 Q3 Response */}
+              <div
+                style={{
+                  display: "flex",
+                  gap: 12,
+                  opacity: p2q3Progress,
+                  transform: `translateY(${interpolate(p2q3Progress, [0, 1], [10, 0])}px)`,
+                }}
+              >
+                <ParticipantBadge label="P2" size={32} />
+                <p style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textDark, lineHeight: 1.5, margin: 0 }}>
+                  Challenging but worthwhile. The first week was hardest – breaking that evening routine. But I'm sleeping better already, and I feel more alert in the mornings. My wife's been very supportive, which helps enormously.
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ marginBottom: 18 }}>
+                <span style={{ fontFamily: interFont, fontSize: 15, fontWeight: 500, color: COLORS.textDark }}>
+                  Q2. How are you managing to stick to it?
+                </span>
+              </div>
+
+              <div style={{ display: "flex", gap: 12, marginBottom: 22 }}>
+                <ParticipantBadge label="P2" size={32} />
+                <p style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textDark, lineHeight: 1.5, margin: 0 }}>
+                  <HighlightedText
+                    text="I've been replacing the evening drink with herbal tea"
+                    highlightProgress={highlightProgress}
+                  />
+                  , which sounds dull but it helps with the routine. Having my wife's support makes a difference too - she's been encouraging. I've also been tracking how I feel each day, writing it down. Seeing the improvements in black and white keeps me motivated when the cravings hit.
+                </p>
+              </div>
+
+              {/* Q3 */}
+              <div style={{ marginBottom: 14 }}>
+                <span style={{ fontFamily: interFont, fontSize: 15, fontWeight: 500, color: COLORS.textDark }}>
+                  Q3. What about if you go out with your mates?
+                </span>
+              </div>
+
+              <div style={{ display: "flex", gap: 12, marginBottom: 22 }}>
+                <ParticipantBadge label="P2" size={32} />
+                <p style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textDark, lineHeight: 1.5, margin: 0 }}>
+                  I just order a tonic water or soft drink. Most of my friends don't make a fuss about it. A couple have even said they're impressed. Makes you realise how much drinking is just habit rather than actual enjoyment sometimes.
+                </p>
+              </div>
+
+              {/* Ask bar */}
+              <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 10 }}>
+                <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textMuted }}>Ask:</span>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <span
+                    style={{
+                      fontFamily: interFont,
+                      fontSize: 14,
+                      fontWeight: 500,
+                      color: COLORS.textDark,
+                      border: `1px solid ${COLORS.cardBorder}`,
+                      padding: "6px 14px",
+                      borderRadius: 20,
+                    }}
+                  >
+                    Everyone
+                  </span>
+                  {["P1", "P2"].map((p) => (
+                    <span
+                      key={p}
+                      style={{
+                        fontFamily: interFont,
+                        fontSize: 14,
+                        fontWeight: 500,
+                        color: COLORS.textDark,
+                        backgroundColor: p === "P2" ? COLORS.p2Badge : "transparent",
+                        border: `1px solid ${COLORS.cardBorder}`,
+                        padding: "6px 14px",
+                        borderRadius: 20,
+                      }}
+                    >
+                      {p}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Input field */}
+              <div
+                style={{
+                  marginTop: 14,
+                  padding: "14px 18px",
+                  border: `1px solid ${COLORS.cardBorder}`,
+                  borderRadius: 14,
+                }}
+              >
+                <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textMuted }}>
+                  Ask the group follow up questions
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+      </GlassCard>
+    </div>
+  );
+};
+
+// Session Setup Modal
+const SessionSetupModal = ({
+  animationDelay = 0,
+  cursorFrame,
+  firstClickFrame,
+  secondClickFrame,
+  hoverStartFrame,
+}: {
+  animationDelay?: number;
+  cursorFrame?: number;
+  firstClickFrame?: number;
+  secondClickFrame?: number;
+  hoverStartFrame?: number;
+}) => {
+  const frame = cursorFrame ?? useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  const entrance = spring({
+    frame: Math.max(0, frame - animationDelay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  const dropdownOpenDuration = 15;
+  const dropdownCloseDuration = 12;
+
+  // Dropdown is open between first click and after second click + close duration
+  const dropdownOpen = firstClickFrame !== undefined && secondClickFrame !== undefined &&
+    frame >= firstClickFrame && frame < secondClickFrame + dropdownCloseDuration;
+
+  // Dropdown opening animation
+  const dropdownProgress = spring({
+    frame: Math.max(0, frame - (firstClickFrame ?? 0)),
+    fps,
+    config: SPRING_CONFIGS.snappy,
+    durationInFrames: dropdownOpenDuration,
+  });
+
+  // Dropdown closing animation (ease-out for smooth close)
+  const dropdownCloseProgress = secondClickFrame !== undefined && frame >= secondClickFrame
+    ? interpolate(
+        frame,
+        [secondClickFrame, secondClickFrame + dropdownCloseDuration],
+        [1, 0],
+        {
+          extrapolateRight: "clamp",
+          easing: (t) => 1 - Math.pow(1 - t, 3), // ease-out-cubic
+        }
+      )
+    : 1;
+
+  const finalDropdownOpacity = Math.min(dropdownProgress, dropdownCloseProgress);
+
+  // Option 5 is hovered before clicking
+  const isHovering5 = hoverStartFrame !== undefined &&
+    secondClickFrame !== undefined &&
+    frame >= hoverStartFrame &&
+    frame < secondClickFrame;
+
+  // Selected value changes after second click
+  const selectedValue = secondClickFrame !== undefined && frame >= secondClickFrame ? 5 : 3;
+  const clicking = frame === firstClickFrame || frame === secondClickFrame;
+
+  return (
+    <div style={{ opacity: entrance, padding: 28, position: "relative" }}>
+      {/* Header */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 24 }}>
+        <div
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 8,
+            backgroundColor: COLORS.purpleLight,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" stroke={COLORS.purple} strokeWidth="2" strokeLinecap="round" />
+            <circle cx="9" cy="7" r="4" stroke={COLORS.purple} strokeWidth="2" />
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" stroke={COLORS.purple} strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </div>
+        <span style={{ fontFamily: interFont, fontSize: 18, fontWeight: 600, color: COLORS.textDark }}>
+          Session Setup
+        </span>
+      </div>
+
+      {/* Form fields */}
+      <div style={{ display: "flex", gap: 16, marginBottom: 20 }}>
+        <div style={{ flex: 1 }}>
+          <label style={{ fontFamily: interFont, fontSize: 13, fontWeight: 500, color: COLORS.textDark, display: "block", marginBottom: 8 }}>
+            Dataset
+          </label>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "10px 14px",
+              border: `1px solid ${COLORS.cardBorder}`,
+              borderRadius: 8,
+            }}
+          >
+            <span style={{ fontFamily: interFont, fontSize: 14, color: COLORS.textDark }}>Health Consumer Test</span>
+            <ChevronDown size={16} color={COLORS.textMuted} />
+          </div>
+        </div>
+
+        <div style={{ flex: 1 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+            <label style={{ fontFamily: interFont, fontSize: 13, fontWeight: 500, color: COLORS.textDark }}>Segments</label>
+            <span style={{ fontFamily: interFont, fontSize: 12, color: COLORS.textMuted }}>1 / 1 selected</span>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "10px 14px",
+              border: `1px solid ${COLORS.cardBorder}`,
+              borderRadius: 8,
+            }}
+          >
+            <span style={{ fontFamily: interFont, fontSize: 14, color: COLORS.textDark }}>Sleep quality concerned</span>
+            <ChevronDown size={16} color={COLORS.textMuted} />
+          </div>
+        </div>
+      </div>
+
+      {/* Panel size with dropdown */}
+      <div style={{ marginBottom: 20, position: "relative" }}>
+        <label style={{ fontFamily: interFont, fontSize: 13, fontWeight: 500, color: COLORS.textDark, display: "block", marginBottom: 8 }}>
+          Panel size
+        </label>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "10px 14px",
+            border: `1px solid ${COLORS.cardBorder}`,
+            borderRadius: 8,
+            width: 80,
+            backgroundColor: clicking && frame === firstClickFrame ? "#f9f9f9" : COLORS.white,
+            transition: "background-color 100ms ease",
+          }}
+        >
+          <span style={{ fontFamily: interFont, fontSize: 14, color: COLORS.textDark }}>{selectedValue}</span>
+          <ChevronDown size={16} color={COLORS.textMuted} />
+        </div>
+
+        {/* Dropdown menu */}
+        {dropdownOpen && (
+          <div
+            style={{
+              position: "absolute",
+              top: "100%",
+              left: 0,
+              marginTop: 4,
+              backgroundColor: COLORS.white,
+              border: `1px solid ${COLORS.cardBorder}`,
+              borderRadius: 8,
+              boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
+              width: 80,
+              overflow: "hidden",
+              opacity: finalDropdownOpacity,
+              transform: `translateY(${interpolate(Math.min(dropdownProgress, dropdownCloseProgress), [0, 1], [-8, 0])}px)`,
+            }}
+          >
+            {[1, 2, 3, 4, 5].map((n) => {
+              // Determine background color with proper precedence
+              let bgColor = "transparent";
+              if (n === selectedValue) {
+                bgColor = "#f5f5f5"; // Already selected
+              } else if (n === 5 && isHovering5) {
+                bgColor = "#f0f0f0"; // Hovering over 5
+              } else if (n === 5 && clicking && frame === secondClickFrame) {
+                bgColor = "#e5e5e5"; // Clicking 5
+              }
+
+              return (
+                <div
+                  key={n}
+                  style={{
+                    padding: "8px 14px",
+                    fontFamily: interFont,
+                    fontSize: 14,
+                    color: COLORS.textDark,
+                    backgroundColor: bgColor,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    transition: "background-color 150ms ease", // Using Emil's recommendation
+                  }}
+                >
+                  {n}
+                  {n === selectedValue && (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                      <path d="M20 6L9 17l-5-5" stroke={COLORS.textDark} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Opening question hint */}
+      <div style={{ padding: "12px 16px", border: `1px solid ${COLORS.cardBorder}`, borderRadius: 8, marginTop: 40 }}>
+        <span style={{ fontFamily: interFont, fontSize: 13, color: COLORS.textMuted }}>
+          Enter a question that kicks off the chat.
+        </span>
+      </div>
+
+      <p style={{ fontFamily: interFont, fontSize: 12, color: COLORS.textMuted, marginTop: 8, textAlign: "center" }}>
+        Enter an opening question to continue
+      </p>
+
+      {/* Additional info section */}
+      <div style={{ marginTop: 24, padding: "16px", backgroundColor: "#f9f9f9", borderRadius: 8 }}>
+        <h4 style={{ fontFamily: interFont, fontSize: 14, fontWeight: 600, color: COLORS.textDark, margin: "0 0 12px 0" }}>
+          Tips for effective focus groups
+        </h4>
+        <ul style={{ fontFamily: interFont, fontSize: 13, color: COLORS.textDark, lineHeight: 1.6, margin: 0, paddingLeft: 20 }}>
+          <li>Start with broad, open-ended questions</li>
+          <li>Allow participants to build on each other's responses</li>
+          <li>Use follow-ups to dig deeper into interesting points</li>
+          <li>Keep the conversation natural and flowing</li>
+        </ul>
+      </div>
+    </div>
+  );
+};
+
+// Ask Why Card
+const AskWhyCard = ({ animationDelay = 0 }: { animationDelay?: number }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  const entrance = spring({
+    frame: Math.max(0, frame - animationDelay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  return (
+    <div
+      style={{
+        opacity: entrance,
+        transform: `translateY(${interpolate(entrance, [0, 1], [20, 0])}px)`,
+        backgroundColor: COLORS.white,
+        borderRadius: 20,
+        padding: 28,
+        boxShadow: "0 8px 32px rgba(0,0,0,0.12)",
+        width: 580,
+      }}
+    >
+      {/* Question */}
+      <div style={{ backgroundColor: "#f5f5f5", borderRadius: 14, padding: "18px 22px", marginBottom: 24 }}>
+        <span style={{ fontFamily: interFont, fontSize: 17, fontWeight: 500, color: COLORS.textDark }}>
+          Q2. Why did you stop using the sleep tracker?
+        </span>
+      </div>
+
+      {/* Response */}
+      <div style={{ display: "flex", gap: 14, marginBottom: 28 }}>
+        <ParticipantBadge label="P2" size={42} />
+        <p style={{ fontFamily: interFont, fontSize: 17, color: COLORS.textDark, lineHeight: 1.6, margin: 0 }}>
+          It kept telling me I slept badly. Now I sleep badly <em>and</em> I have proof. Honestly, it just made me more anxious about sleep, which made the problem worse.
+        </p>
+      </div>
+
+      {/* Question 3 */}
+      <div style={{ backgroundColor: "#f5f5f5", borderRadius: 14, padding: "18px 22px", marginBottom: 24 }}>
+        <span style={{ fontFamily: interFont, fontSize: 17, fontWeight: 500, color: COLORS.textDark }}>
+          Q3. Have you tried anything else to improve your sleep?
+        </span>
+      </div>
+
+      {/* Response to Q3 */}
+      <div style={{ display: "flex", gap: 14, marginBottom: 28 }}>
+        <ParticipantBadge label="P2" size={42} />
+        <p style={{ fontFamily: interFont, fontSize: 17, color: COLORS.textDark, lineHeight: 1.6, margin: 0 }}>
+          I've tried everything – blackout curtains, different pillows, meditation apps, cutting out caffeine after lunch. Some things help a bit, but nothing's been the magic solution. It's frustrating because I know how important sleep is for my health.
+        </p>
+      </div>
+
+      {/* Ask bar */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          padding: "14px 20px",
+          backgroundColor: "#f9f9f9",
+          borderRadius: 14,
+        }}
+      >
+        <span style={{ fontFamily: interFont, fontSize: 16, color: COLORS.textMuted }}>Ask:</span>
+        <div style={{ display: "flex", gap: 8 }}>
+          <span
+            style={{
+              fontFamily: interFont,
+              fontSize: 15,
+              fontWeight: 500,
+              color: COLORS.white,
+              backgroundColor: COLORS.textDark,
+              padding: "8px 16px",
+              borderRadius: 20,
+            }}
+          >
+            Everyone
+          </span>
+          {["P1", "P2", "P3"].map((p) => (
+            <span
+              key={p}
+              style={{
+                fontFamily: interFont,
+                fontSize: 15,
+                fontWeight: 500,
+                color: COLORS.textDark,
+                border: `1px solid ${COLORS.cardBorder}`,
+                padding: "8px 16px",
+                borderRadius: 20,
+              }}
+            >
+              {p}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* Input field */}
+      <div
+        style={{
+          marginTop: 14,
+          padding: "14px 18px",
+          border: `1px solid ${COLORS.cardBorder}`,
+          borderRadius: 14,
+        }}
+      >
+        <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textMuted }}>
+          Ask the group follow up questions
+        </span>
+      </div>
+    </div>
+  );
+};
+
+// Text Highlight Effect Component
+const HighlightedText = ({
+  text,
+  highlightProgress,
+}: {
+  text: string;
+  highlightProgress: number; // 0 to 1
+}) => {
+  return (
+    <span style={{ position: "relative", display: "inline" }}>
+      {/* Background highlight */}
+      <span
+        style={{
+          position: "absolute",
+          left: 0,
+          top: -2,
+          bottom: -2,
+          width: `${highlightProgress * 100}%`,
+          backgroundColor: COLORS.purple,
+          borderRadius: 4,
+          zIndex: 0,
+        }}
+      />
+      {/* Text with color transition */}
+      {text.split("").map((char, i) => {
+        const charProgress = i / text.length;
+        const isHighlighted = charProgress < highlightProgress;
+        return (
+          <span
+            key={i}
+            style={{
+              position: "relative",
+              zIndex: 1,
+              color: isHighlighted ? COLORS.white : "inherit",
+              transition: "color 100ms ease",
+            }}
+          >
+            {char}
+          </span>
+        );
+      })}
+    </span>
+  );
+};
+
+// Mac OS Cursor Component - Large accessibility cursor
+const MacCursor = ({
+  x,
+  y,
+  clicking,
+  type = "arrow",
+}: {
+  x: number;
+  y: number;
+  clicking?: boolean;
+  type?: "arrow" | "hand";
+}) => {
+  // Hand cursor (pointer) for interactive elements - pointing index finger
+  if (type === "hand") {
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: x - 40, // Position for pointing finger tip
+          top: y - 20,
+          pointerEvents: "none",
+          transform: clicking ? "scale(0.95)" : "scale(1)",
+          transition: "transform 100ms ease",
+          zIndex: 1000,
+          filter: "drop-shadow(0px 4px 12px rgba(0,0,0,0.4))",
+        }}
+      >
+        <svg width="96" height="96" viewBox="0 0 24 24" fill="none">
+          {/* Classic pointer hand - index finger pointing up */}
+          <path
+            d="M13.5 3C13.5 3 13 3 13 3.5V9.5M13 9.5V10.5C13 11 12.5 11 12 11C11.5 11 11 10.5 11 10V6C11 5.5 10.5 5 10 5C9.5 5 9 5.5 9 6V10M13 9.5C13 9.5 13.5 9 14 9C14.5 9 15 9.5 15 10V11M9 10V14C9 14 9 14.5 8.5 14.5C8 14.5 7.5 14.5 7 14C6.5 13.5 6 13 6 12.5C6 12 6 11.5 6.5 11C7 10.5 8 10.5 8.5 11C8.5 11 9 11 9 10.5V10M15 11V13.5C15 15.5 14.5 17.5 12.5 18.5C11.5 19 10 19 9 18.5C7.5 17.5 7 16 7 14.5V14"
+            fill="black"
+            stroke="white"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  // Default arrow cursor
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - 15, // Offset for cursor tip to be at exact position
+        top: y - 15,
+        pointerEvents: "none",
+        transform: clicking ? "scale(0.9)" : "scale(1)",
+        transition: "transform 100ms ease-out",
+        zIndex: 1000,
+        filter: "drop-shadow(0px 4px 12px rgba(0,0,0,0.4))",
+      }}
+    >
+      <svg width="96" height="96" viewBox="0 0 24 24" fill="none">
+        {/* Mac cursor shape - black version, 75% of previous size */}
+        <path
+          d="M5.5 3.5L5.5 18.5L9.5 14.5L12.5 20.5L15.5 19.5L12.5 13.5L18.5 13.5L5.5 3.5Z"
+          fill="black"
+          stroke="white"
+          strokeWidth="1.2"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
+  );
+};
+
+// Electric Twin Logo
+const ElectricTwinLogo = ({ color = COLORS.white }: { color?: string }) => (
+  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+      <path d="M8 8L8 16L16 8L16 24L8 16" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M16 8L16 16L24 8L24 24L16 16" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+    <span style={{ fontFamily: interFont, fontSize: 20, fontWeight: 600, color }}>Electric Twin</span>
+  </div>
+);
+
+// Individual Slide Components
+const Slide1 = ({ animationDelay = 0 }: { animationDelay?: number }) => (
+  <AbsoluteFill style={{ backgroundColor: COLORS.purpleDark }}>
+
+    {/* Headline */}
+    <div
+      style={{
+        position: "absolute",
+        top: 48 * UI_SCALE,
+        left: 48 * UI_SCALE,
+        transform: `scale(${UI_SCALE})`,
+        transformOrigin: "top left",
+      }}
+    >
+      <AnimatedHeadline
+        text="I ran a focus group on Dry January. It took me 60 seconds."
+        color={COLORS.purpleLighter}
+        delay={animationDelay}
+      />
+    </div>
+
+    {/* Discussion Card */}
+    <div
+      style={{
+        position: "absolute",
+        top: 800,
+        left: "50%",
+        transform: `translateX(-50%) scale(${UI_SCALE})`,
+        transformOrigin: "top center",
+      }}
+    >
+      <DiscussionCard showFollowUp={false} animationDelay={animationDelay + 10} />
+    </div>
+  </AbsoluteFill>
+);
+
+const Slide2 = ({ animationDelay = 0 }: { animationDelay?: number }) => {
+  const frame = useCurrentFrame();
+  const { fps, width } = useVideoConfig();
+
+  // Slide 2 starts at 120 frames
+  const slideStartFrame = SLIDE_DURATION;
+  const localFrame = frame - slideStartFrame;
+
+  // Cursor and highlight animation timing (relative to slide start)
+  const cursorAppearDelay = 35; // Cursor appears earlier
+  const cursorApproachDuration = 20; // Time to move from below to text start
+  const highlightStartDelay = cursorAppearDelay + cursorApproachDuration; // Start highlighting at frame 55
+  const highlightDuration = 50; // Slower highlight for more human feel
+  const cursorHoverAwayDelay = highlightStartDelay + highlightDuration + 10;
+
+  // Modal is centered
+  const modalLeft = (2160 - 720 * UI_SCALE) / 2;
+  const modalTop = 700;
+
+  // Calculate accurate text position for "I've been replacing the evening drink with herbal tea"
+  // The text to highlight: "I've been replacing the evening drink with herbal tea"
+  const highlightText = "I've been replacing the evening drink with herbal tea";
+  const fontSize = 15;
+
+  // For Inter font at size 15, we need accurate character width calculation
+  // Inter Regular's average character width is approximately 0.47x of font size for typical English text
+  // (not 0.53x which was too wide and caused accumulating error)
+  //
+  // This accounts for the mix of narrow letters (i, l, t), wide letters (w, m), and spaces
+  // Formula: text.length * fontSize * 0.47 gives us the unscaled width
+  const avgCharWidthMultiplier = 0.47;
+  const textWidthUnscaled = highlightText.length * fontSize * avgCharWidthMultiplier;
+  const estimatedTextWidth = textWidthUnscaled * UI_SCALE;
+
+  // For "I've been replacing the evening drink with herbal tea" (55 chars):
+  // 55 * 15 * 0.47 = 387.75px unscaled → 930.6px scaled
+  // vs old calculation: 55 * 15 * 0.53 = 437.25px unscaled → 1,049.4px scaled
+  // Difference: ~119px scaled, which matches the 50-100px error reported!
+
+  // Card is centered, width 720 * UI_SCALE = 1728
+  // Card padding: 32px * UI_SCALE on each side
+  // P2 badge: 32px * UI_SCALE
+  // Gap after badge: 12px * UI_SCALE
+  const cardPadding = 32 * UI_SCALE;
+  const badgeWidth = 32 * UI_SCALE;
+  const gapAfterBadge = 12 * UI_SCALE;
+
+  const textStartX = modalLeft + cardPadding + badgeWidth + gapAfterBadge;
+
+  // Text Y position calculation (in unscaled units inside the DiscussionCard):
+  // From DiscussionCard top to the highlighted text:
+  // - Header section: padding 18px + icon 32px + padding 18px = 68px
+  // - Tabs section: padding 14px + text ~20px + padding 14px = 48px
+  // - Content padding top: 32px
+  // - Q2 question: text ~20px + marginBottom 18px = 38px
+  // - P2 response div starts here
+  // Total unscaled offset: 68 + 48 + 32 + 38 = 186px
+  const headerHeight = 68;
+  const tabsHeight = 48;
+  const contentPaddingTop = 32;
+  const q2Height = 38;
+  const textOffsetUnscaled = headerHeight + tabsHeight + contentPaddingTop + q2Height;
+  const textOffsetFromModalTop = textOffsetUnscaled * UI_SCALE;
+  const textTopY = modalTop + textOffsetFromModalTop;
+
+  // The cursor should be at the BOTTOM of the highlight bar
+  // Text has fontSize 15 and lineHeight 1.5, so height is ~22.5px in unscaled units
+  // The highlight bar extends from top: -2 to bottom: -2 (adds 4px total in unscaled units)
+  const textHeightUnscaled = fontSize * 1.5;
+  const textStartY = textTopY + (textHeightUnscaled * UI_SCALE); // Bottom of text in canvas coordinates
+  const textEndX = textStartX + estimatedTextWidth;
+  const textEndY = textStartY;
+
+  // Cursor starts from below and to the left
+  const cursorStartX = textStartX - 150;
+  const cursorStartY = textStartY + 200;
+
+  // Cursor animation
+  const cursorVisible = localFrame >= cursorAppearDelay && localFrame < cursorHoverAwayDelay + 20;
+
+  // Approach movement (ease-in-out for natural human movement)
+  const approachProgress = interpolate(
+    localFrame,
+    [cursorAppearDelay, highlightStartDelay],
+    [0, 1],
+    {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: (t) => {
+        // ease-in-out-cubic for natural human movement
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      },
+    }
+  );
+
+  const highlightProgress = spring({
+    frame: Math.max(0, localFrame - highlightStartDelay),
+    fps,
+    config: { damping: 35, stiffness: 80 }, // Softer spring for slower, more human feel
+    durationInFrames: highlightDuration,
+  });
+
+  const hoverAwayProgress = spring({
+    frame: Math.max(0, localFrame - cursorHoverAwayDelay),
+    fps,
+    config: { damping: 25, stiffness: 150 },
+    durationInFrames: 15,
+  });
+
+  // Helper function: Calculate cursor X position based on character progress
+  // This matches the HighlightedText component's percentage-based approach
+  const getCursorXForProgress = (progress: number): number => {
+    // The background in HighlightedText uses: width: ${highlightProgress * 100}%
+    // So the cursor should be at: textStartX + (progress * total text width)
+    const highlightedWidth = progress * estimatedTextWidth;
+    return textStartX + highlightedWidth;
+  };
+
+  let cursorX = textStartX;
+  let cursorY = textStartY;
+
+  if (localFrame >= cursorHoverAwayDelay) {
+    // Cursor moves away
+    const finalCursorX = getCursorXForProgress(1.0);
+    cursorX = interpolate(hoverAwayProgress, [0, 1], [finalCursorX, finalCursorX + 100]);
+    cursorY = interpolate(hoverAwayProgress, [0, 1], [textEndY, textEndY - 50]);
+  } else if (localFrame >= highlightStartDelay) {
+    // Cursor tip positioned at the right edge of the highlight
+    // Calculate based on actual character position
+    cursorX = getCursorXForProgress(highlightProgress);
+    cursorY = textStartY;
+  } else if (localFrame >= cursorAppearDelay) {
+    // Cursor approaches text from below
+    cursorX = interpolate(approachProgress, [0, 1], [cursorStartX, textStartX]);
+    cursorY = interpolate(approachProgress, [0, 1], [cursorStartY, textStartY]);
+  }
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: COLORS.purpleLight }}>
+      {/* Headline */}
+      <div
+        style={{
+          position: "absolute",
+          top: 64 * UI_SCALE,
+          left: 50 * UI_SCALE,
+          right: 50 * UI_SCALE,
+          transform: `scale(${UI_SCALE})`,
+          transformOrigin: "top left",
+        }}
+      >
+        <AnimatedHeadline
+          text="Only one person was sticking to it. I wanted to know how..."
+          color={COLORS.purpleDark}
+          delay={animationDelay}
+          width={820}
+        />
+      </div>
+
+      {/* Discussion Card with follow-up */}
+      <div
+        style={{
+          position: "absolute",
+          top: 700,
+          left: "50%",
+          transform: `translateX(-50%) scale(${UI_SCALE})`,
+          transformOrigin: "top center",
+        }}
+      >
+        <DiscussionCard
+          showFollowUp={true}
+          animationDelay={animationDelay + 10}
+          highlightProgress={highlightProgress}
+        />
+      </div>
+
+      {/* Animated cursor for highlighting */}
+      {cursorVisible && <MacCursor x={cursorX} y={cursorY} clicking={false} />}
+    </AbsoluteFill>
+  );
+};
+
+const Slide3 = ({ animationDelay = 0 }: { animationDelay?: number }) => {
+  const frame = useCurrentFrame();
+  const { fps, width } = useVideoConfig();
+
+  // Slide 3 starts at 240 frames (2 * 120)
+  const slideStartFrame = 2 * SLIDE_DURATION;
+  const localFrame = frame - slideStartFrame; // Frame relative to slide start
+
+  // Cursor animation timing (relative to slide start)
+  // Slide transition takes TRANSITION_DURATION (20 frames), so start cursor right after
+  const cursorStartDelay = TRANSITION_DURATION + 5; // Start 5 frames after slide stops moving
+  const cursorMoveToDropdown = 25;
+  const firstClickFrame = cursorStartDelay + cursorMoveToDropdown;
+  const dropdownOpenDuration = 20;
+  const cursorMoveToFive = 25;
+  const hoverOnFiveDelay = 12; // Hover on 5 before clicking (showing highlight)
+  const hoverStartFrame = firstClickFrame + dropdownOpenDuration + cursorMoveToFive;
+  const secondClickFrame = hoverStartFrame + hoverOnFiveDelay;
+  const dropdownCloseDuration = 12;
+  const pauseAfterInteraction = 20; // Pause before next scene transition
+
+  // Modal is centered at 50%, scaled by UI_SCALE
+  // Modal width is 720, so after scaling it's 720 * 2.4 = 1728
+  // Centered: (2160 - 1728) / 2 = 216 left margin
+  const modalLeft = (2160 - 720 * UI_SCALE) / 2;
+  const modalTop = 650;
+
+  // Cursor positions on the canvas (accounting for scale)
+  const cursorStartX = width - 400;
+  const cursorStartY = 500;
+
+  // Calculate dropdown position more accurately:
+  // Modal padding: 28px
+  // Header section (icon + title): ~32px + 24px margin = 56px
+  // Form fields (2 columns): ~70px
+  // Panel size label: ~21px
+  // Panel size dropdown starts: 28 + 56 + 70 + 21 = ~175px from modal top
+  const dropdownOffsetFromModalTop = 175;
+  const dropdownX = modalLeft + (42 * UI_SCALE); // Center of the dropdown field
+  const dropdownY = modalTop + (dropdownOffsetFromModalTop * UI_SCALE);
+
+  // Each dropdown option is ~30px tall (8px padding top + 14px text + 8px padding bottom)
+  // Option 5 is the 5th item (index 4), so: dropdown top + 4px margin + (4 * 30px) = +124px
+  const option5OffsetFromDropdown = 4 + (4 * 30); // 4px marginTop + 4 options * 30px each
+  const option5X = modalLeft + (42 * UI_SCALE);
+  const option5Y = dropdownY + (option5OffsetFromDropdown * UI_SCALE);
+
+  const cursorVisible = localFrame >= cursorStartDelay;
+
+  // Cursor movement to dropdown
+  const moveToDropdownProgress = spring({
+    frame: Math.max(0, localFrame - cursorStartDelay),
+    fps,
+    config: { damping: 25, stiffness: 180 },
+    durationInFrames: cursorMoveToDropdown,
+  });
+
+  // Cursor movement to "5"
+  const moveToFiveProgress = spring({
+    frame: Math.max(0, localFrame - (firstClickFrame + dropdownOpenDuration)),
+    fps,
+    config: { damping: 25, stiffness: 180 },
+    durationInFrames: cursorMoveToFive,
+  });
+
+  // Determine cursor position and type
+  let cursorX = cursorStartX;
+  let cursorY = cursorStartY;
+  let clicking = false;
+  let cursorType: "arrow" | "hand" = "arrow";
+
+  if (localFrame < firstClickFrame) {
+    // Moving to dropdown
+    cursorX = interpolate(moveToDropdownProgress, [0, 1], [cursorStartX, dropdownX]);
+    cursorY = interpolate(moveToDropdownProgress, [0, 1], [cursorStartY, dropdownY]);
+    // Change to hand cursor when getting close to dropdown
+    cursorType = moveToDropdownProgress > 0.8 ? "hand" : "arrow";
+  } else if (localFrame === firstClickFrame) {
+    // Clicking dropdown
+    cursorX = dropdownX;
+    cursorY = dropdownY;
+    clicking = true;
+    cursorType = "hand";
+  } else if (localFrame < firstClickFrame + dropdownOpenDuration) {
+    // Waiting for dropdown to open
+    cursorX = dropdownX;
+    cursorY = dropdownY;
+    cursorType = "hand";
+  } else if (localFrame < hoverStartFrame) {
+    // Moving to option 5
+    cursorX = interpolate(moveToFiveProgress, [0, 1], [dropdownX, option5X]);
+    cursorY = interpolate(moveToFiveProgress, [0, 1], [dropdownY, option5Y]);
+    // Change to hand cursor when getting close to option 5
+    cursorType = moveToFiveProgress > 0.7 ? "hand" : "arrow";
+  } else if (localFrame < secondClickFrame) {
+    // Hovering over option 5 (showing highlight)
+    cursorX = option5X;
+    cursorY = option5Y;
+    cursorType = "hand";
+  } else if (localFrame === secondClickFrame) {
+    // Clicking option 5
+    cursorX = option5X;
+    cursorY = option5Y;
+    clicking = true;
+    cursorType = "hand";
+  } else if (localFrame < secondClickFrame + dropdownCloseDuration + pauseAfterInteraction) {
+    // Staying on option 5 while dropdown closes and pause
+    cursorX = option5X;
+    cursorY = option5Y;
+    cursorType = "hand";
+  }
+
+  const showCursor = cursorVisible && localFrame < secondClickFrame + dropdownCloseDuration + pauseAfterInteraction;
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: COLORS.gray }}>
+      {/* Headline */}
+      <div
+        style={{
+          position: "absolute",
+          top: 64 * UI_SCALE,
+          left: 50 * UI_SCALE,
+          transform: `scale(${UI_SCALE})`,
+          transformOrigin: "top left",
+        }}
+      >
+        <AnimatedHeadline
+          text="Focus Groups. Synthetic audiences. Ask anything."
+          color={COLORS.textDark}
+          highlightWords={["Focus", "Groups"]}
+          highlightColor={COLORS.purple}
+          delay={animationDelay}
+          fontSize={68}
+          width={850}
+        />
+      </div>
+
+      {/* Session Setup Modal */}
+      <div
+        style={{
+          position: "absolute",
+          top: 650,
+          left: "50%",
+          transform: `translateX(-50%) scale(${UI_SCALE})`,
+          transformOrigin: "top center",
+        }}
+      >
+        <GlassCard width={720} innerPadding={0} outerRadius={24} innerRadius={16}>
+          <SessionSetupModal
+            animationDelay={-20}
+            cursorFrame={localFrame}
+            firstClickFrame={firstClickFrame}
+            secondClickFrame={secondClickFrame}
+            hoverStartFrame={hoverStartFrame}
+          />
+        </GlassCard>
+      </div>
+
+      {/* Animated cursor - rendered at canvas level */}
+      {showCursor && <MacCursor x={cursorX} y={cursorY} clicking={clicking} type={cursorType} />}
+    </AbsoluteFill>
+  );
+};
+
+const Slide4 = ({ animationDelay = 0 }: { animationDelay?: number }) => (
+  <AbsoluteFill style={{ backgroundColor: COLORS.purpleLight }}>
+    {/* Headline */}
+    <div
+      style={{
+        position: "absolute",
+        top: 64 * UI_SCALE,
+        left: 50 * UI_SCALE,
+        transform: `scale(${UI_SCALE})`,
+        transformOrigin: "top left",
+      }}
+    >
+      <AnimatedHeadline
+        text="Ask them why..."
+        color={COLORS.purpleDark}
+        delay={animationDelay}
+      />
+    </div>
+
+    {/* Ask Why Card */}
+    <div
+      style={{
+        position: "absolute",
+        top: 700,
+        left: "50%",
+        transform: `translateX(-50%) scale(${UI_SCALE})`,
+        transformOrigin: "top center",
+      }}
+    >
+      <AskWhyCard animationDelay={animationDelay + 10} />
+    </div>
+  </AbsoluteFill>
+);
+
+// Main Component with Swipe Transitions
+export const FocusGroupsSwipe: React.FC = () => {
+  const frame = useCurrentFrame();
+  const { fps, width } = useVideoConfig();
+
+  useEffect(() => {
+    loadCabinetGrotesk();
+  }, []);
+
+  const slides = [Slide1, Slide2, Slide3, Slide4];
+  const totalSlides = slides.length;
+
+  // Calculate current slide and transition progress
+  const getSlideProgress = (slideIndex: number) => {
+    const slideStart = slideIndex * SLIDE_DURATION;
+    const slideEnd = slideStart + SLIDE_DURATION;
+
+    // Before this slide
+    if (frame < slideStart - TRANSITION_DURATION) {
+      return { visible: false, x: width, animationDelay: 0 };
+    }
+
+    // Entering (coming from right)
+    if (frame < slideStart) {
+      const enterProgress = spring({
+        frame: frame - (slideStart - TRANSITION_DURATION),
+        fps,
+        config: SPRING_CONFIGS.swipe,
+        durationInFrames: TRANSITION_DURATION,
+      });
+      return { visible: true, x: interpolate(enterProgress, [0, 1], [width, 0]), animationDelay: 0 };
+    }
+
+    // Active (stationary)
+    if (frame < slideEnd - TRANSITION_DURATION) {
+      const animationDelay = slideIndex === 0 ? 0 : TRANSITION_DURATION;
+      return { visible: true, x: 0, animationDelay };
+    }
+
+    // Exiting (leaving to left)
+    if (frame < slideEnd) {
+      const exitProgress = spring({
+        frame: frame - (slideEnd - TRANSITION_DURATION),
+        fps,
+        config: SPRING_CONFIGS.swipe,
+        durationInFrames: TRANSITION_DURATION,
+      });
+      return { visible: true, x: interpolate(exitProgress, [0, 1], [0, -width]), animationDelay: 0 };
+    }
+
+    // After this slide
+    return { visible: false, x: -width, animationDelay: 0 };
+  };
+
+  return (
+    <AbsoluteFill style={{ overflow: "hidden" }}>
+      {slides.map((SlideComponent, index) => {
+        const { visible, x, animationDelay } = getSlideProgress(index);
+
+        if (!visible) return null;
+
+        return (
+          <div
+            key={index}
+            style={{
+              position: "absolute",
+              width: "100%",
+              height: "100%",
+              transform: `translateX(${x}px)`,
+              willChange: "transform",
+            }}
+          >
+            <SlideComponent animationDelay={animationDelay} />
+          </div>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};
