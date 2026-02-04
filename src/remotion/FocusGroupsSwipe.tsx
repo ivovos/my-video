@@ -813,12 +813,69 @@ const SessionSetupModal = ({
 };
 
 // Ask Why Card
-const AskWhyCard = ({ animationDelay = 0 }: { animationDelay?: number }) => {
-  const frame = useCurrentFrame();
+const InteractiveAskCard = ({
+  animationDelay = 0,
+  cursorFrame = 0,
+  clickP2Frame = 0,
+  clickInputFrame = 0,
+  startTypingFrame = 0,
+  typingDuration = 50,
+  typingIndicatorStartFrame = 0,
+  typingIndicatorDuration = 60,
+  answerAppearFrame = 0,
+}: {
+  animationDelay?: number;
+  cursorFrame?: number;
+  clickP2Frame?: number;
+  clickInputFrame?: number;
+  startTypingFrame?: number;
+  typingDuration?: number;
+  typingIndicatorStartFrame?: number;
+  typingIndicatorDuration?: number;
+  answerAppearFrame?: number;
+}) => {
+  const frame = cursorFrame;
   const { fps } = useVideoConfig();
 
   const entrance = spring({
     frame: Math.max(0, frame - animationDelay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  // P2 badge is clicked
+  const p2Selected = frame >= clickP2Frame;
+
+  // Input field is focused
+  const inputFocused = frame >= clickInputFrame;
+
+  // Typing animation - character by character
+  const typingProgress = interpolate(
+    frame,
+    [startTypingFrame, startTypingFrame + typingDuration],
+    [0, 1],
+    { extrapolateRight: "clamp" }
+  );
+  const questionText = "Why did you stop using the sleep tracker?";
+  const typedLength = Math.floor(typingProgress * questionText.length);
+  const typedText = questionText.substring(0, typedLength);
+  const isTyping = frame >= startTypingFrame && frame < startTypingFrame + typingDuration;
+
+  // Question has been sent
+  const questionSent = frame >= startTypingFrame + typingDuration;
+
+  // Typing indicator (Messages/WhatsApp style)
+  const showTypingIndicator = frame >= typingIndicatorStartFrame && frame < answerAppearFrame;
+  const typingIndicatorProgress = spring({
+    frame: Math.max(0, frame - typingIndicatorStartFrame),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  // New answer appears
+  const showNewAnswer = frame >= answerAppearFrame;
+  const newAnswerProgress = spring({
+    frame: Math.max(0, frame - answerAppearFrame),
     fps,
     config: SPRING_CONFIGS.smooth,
   });
@@ -832,36 +889,21 @@ const AskWhyCard = ({ animationDelay = 0 }: { animationDelay?: number }) => {
         borderRadius: 20,
         padding: 28,
         boxShadow: "0 8px 32px rgba(0,0,0,0.12)",
-        width: 580,
+        width: 620,
       }}
     >
-      {/* Question */}
+      {/* Q1 */}
       <div style={{ backgroundColor: "#f5f5f5", borderRadius: 14, padding: "18px 22px", marginBottom: 24 }}>
         <span style={{ fontFamily: interFont, fontSize: 17, fontWeight: 500, color: COLORS.textDark }}>
-          Q2. Why did you stop using the sleep tracker?
+          Q1. Are you doing Dry January?
         </span>
       </div>
 
-      {/* Response */}
+      {/* P2's first response */}
       <div style={{ display: "flex", gap: 14, marginBottom: 28 }}>
         <ParticipantBadge label="P2" size={42} />
         <p style={{ fontFamily: interFont, fontSize: 17, color: COLORS.textDark, lineHeight: 1.6, margin: 0 }}>
-          It kept telling me I slept badly. Now I sleep badly <em>and</em> I have proof. Honestly, it just made me more anxious about sleep, which made the problem worse.
-        </p>
-      </div>
-
-      {/* Question 3 */}
-      <div style={{ backgroundColor: "#f5f5f5", borderRadius: 14, padding: "18px 22px", marginBottom: 24 }}>
-        <span style={{ fontFamily: interFont, fontSize: 17, fontWeight: 500, color: COLORS.textDark }}>
-          Q3. Have you tried anything else to improve your sleep?
-        </span>
-      </div>
-
-      {/* Response to Q3 */}
-      <div style={{ display: "flex", gap: 14, marginBottom: 28 }}>
-        <ParticipantBadge label="P2" size={42} />
-        <p style={{ fontFamily: interFont, fontSize: 17, color: COLORS.textDark, lineHeight: 1.6, margin: 0 }}>
-          I've tried everything – blackout curtains, different pillows, meditation apps, cutting out caffeine after lunch. Some things help a bit, but nothing's been the magic solution. It's frustrating because I know how important sleep is for my health.
+          I'm giving it a go this year, actually. At my age, I think it's important to look after yourself where you can.
         </p>
       </div>
 
@@ -874,55 +916,159 @@ const AskWhyCard = ({ animationDelay = 0 }: { animationDelay?: number }) => {
           padding: "14px 20px",
           backgroundColor: "#f9f9f9",
           borderRadius: 14,
+          marginBottom: 14,
         }}
       >
         <span style={{ fontFamily: interFont, fontSize: 16, color: COLORS.textMuted }}>Ask:</span>
         <div style={{ display: "flex", gap: 8 }}>
-          <span
-            style={{
-              fontFamily: interFont,
-              fontSize: 15,
-              fontWeight: 500,
-              color: COLORS.white,
-              backgroundColor: COLORS.textDark,
-              padding: "8px 16px",
-              borderRadius: 20,
-            }}
-          >
-            Everyone
-          </span>
-          {["P1", "P2", "P3"].map((p) => (
-            <span
-              key={p}
-              style={{
-                fontFamily: interFont,
-                fontSize: 15,
-                fontWeight: 500,
-                color: COLORS.textDark,
-                border: `1px solid ${COLORS.cardBorder}`,
-                padding: "8px 16px",
-                borderRadius: 20,
-              }}
-            >
-              {p}
-            </span>
-          ))}
+          {["Everyone", "P1", "P2", "P3"].map((p, i) => {
+            const isP2 = p === "P2";
+            const isSelected = isP2 && p2Selected;
+            return (
+              <span
+                key={p}
+                style={{
+                  fontFamily: interFont,
+                  fontSize: 15,
+                  fontWeight: 500,
+                  color: isSelected ? COLORS.white : i === 0 && !p2Selected ? COLORS.white : COLORS.textDark,
+                  backgroundColor: isSelected
+                    ? COLORS.p2Badge
+                    : i === 0 && !p2Selected
+                    ? COLORS.textDark
+                    : "transparent",
+                  border: isSelected || (i === 0 && !p2Selected) ? "none" : `1px solid ${COLORS.cardBorder}`,
+                  padding: "8px 16px",
+                  borderRadius: 20,
+                  transition: "all 150ms ease",
+                }}
+              >
+                {p}
+              </span>
+            );
+          })}
         </div>
       </div>
 
       {/* Input field */}
       <div
         style={{
-          marginTop: 14,
           padding: "14px 18px",
-          border: `1px solid ${COLORS.cardBorder}`,
+          border: `1px solid ${inputFocused && !questionSent ? COLORS.purple : COLORS.cardBorder}`,
           borderRadius: 14,
+          minHeight: 48,
+          transition: "border-color 200ms ease",
         }}
       >
-        <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textMuted }}>
-          Ask the group follow up questions
-        </span>
+        {typedText && !questionSent ? (
+          <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textDark }}>
+            {typedText}
+            {isTyping && (
+              <span
+                style={{
+                  display: "inline-block",
+                  width: 2,
+                  height: 18,
+                  backgroundColor: COLORS.textDark,
+                  marginLeft: 2,
+                  animation: "blink 1s step-end infinite",
+                }}
+              />
+            )}
+          </span>
+        ) : (
+          <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textMuted }}>
+            Ask the group follow up questions
+          </span>
+        )}
       </div>
+
+      {/* Typing indicator - Messages/WhatsApp style */}
+      {showTypingIndicator && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 14,
+            marginTop: 24,
+            opacity: typingIndicatorProgress,
+            transform: `translateY(${interpolate(typingIndicatorProgress, [0, 1], [10, 0])}px)`,
+          }}
+        >
+          <ParticipantBadge label="P2" size={42} />
+          <div
+            style={{
+              backgroundColor: "#f0f0f0",
+              borderRadius: 18,
+              padding: "12px 16px",
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              position: "relative",
+              overflow: "hidden",
+            }}
+          >
+            {/* Shimmer effect background */}
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                left: -100,
+                right: 0,
+                bottom: 0,
+                background: "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.6) 50%, transparent 100%)",
+                transform: `translateX(${interpolate(frame % 60, [0, 60], [0, 200])}px)`,
+              }}
+            />
+            {/* Three dots */}
+            <div
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                backgroundColor: "#999",
+                opacity: interpolate(frame % 30, [0, 10], [0.4, 1], { extrapolateRight: "clamp" }),
+              }}
+            />
+            <div
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                backgroundColor: "#999",
+                opacity: interpolate((frame + 10) % 30, [0, 10], [0.4, 1], { extrapolateRight: "clamp" }),
+              }}
+            />
+            <div
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                backgroundColor: "#999",
+                opacity: interpolate((frame + 20) % 30, [0, 10], [0.4, 1], { extrapolateRight: "clamp" }),
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* New answer from P2 */}
+      {showNewAnswer && (
+        <div
+          style={{
+            display: "flex",
+            gap: 14,
+            marginTop: 24,
+            opacity: newAnswerProgress,
+            transform: `translateY(${interpolate(newAnswerProgress, [0, 1], [10, 0])}px)`,
+          }}
+        >
+          <ParticipantBadge label="P2" size={42} />
+          <p style={{ fontFamily: interFont, fontSize: 17, color: COLORS.textDark, lineHeight: 1.6, margin: 0 }}>
+            It kept telling me I slept badly. Now I sleep badly <em>and</em> I have proof. Honestly, it just made me more anxious about sleep, which made the problem worse.
+          </p>
+        </div>
+      )}
     </div>
   );
 };
@@ -1434,39 +1580,519 @@ const Slide3 = ({ animationDelay = 0 }: { animationDelay?: number }) => {
   );
 };
 
-const Slide4 = ({ animationDelay = 0 }: { animationDelay?: number }) => (
-  <AbsoluteFill style={{ backgroundColor: COLORS.purpleLight }}>
-    {/* Headline */}
-    <div
-      style={{
-        position: "absolute",
-        top: 64 * UI_SCALE,
-        left: 50 * UI_SCALE,
-        transform: `scale(${UI_SCALE})`,
-        transformOrigin: "top left",
-      }}
-    >
-      <AnimatedHeadline
-        text="Ask them why..."
-        color={COLORS.purpleDark}
-        delay={animationDelay}
-      />
-    </div>
+const Slide4 = ({ animationDelay = 0 }: { animationDelay?: number }) => {
+  const frame = useCurrentFrame();
+  const { fps, width } = useVideoConfig();
 
-    {/* Ask Why Card */}
-    <div
-      style={{
-        position: "absolute",
-        top: 700,
-        left: "50%",
-        transform: `translateX(-50%) scale(${UI_SCALE})`,
-        transformOrigin: "top center",
-      }}
-    >
-      <AskWhyCard animationDelay={animationDelay + 10} />
-    </div>
-  </AbsoluteFill>
-);
+  // Slide 4 starts at 360 frames (3 * 120)
+  const slideStartFrame = 3 * SLIDE_DURATION;
+  const localFrame = frame - slideStartFrame;
+
+  // Animation timing - cursor appears after slide transition
+  const cursorAppearDelay = TRANSITION_DURATION + 10;
+  const cursorMoveToP2Duration = 25;
+  const clickP2Frame = cursorAppearDelay + cursorMoveToP2Duration;
+  const pauseAfterClickDuration = 8;
+  const moveToInputDuration = 25;
+  const clickInputFrame = clickP2Frame + pauseAfterClickDuration + moveToInputDuration;
+  const startTypingFrame = clickInputFrame + 5; // Small delay after clicking input
+  const typingDuration = 60; // Typing animation duration (increased for more time)
+  const typingIndicatorStartFrame = startTypingFrame + typingDuration + 15; // Show "Typing..." after question is sent
+  const typingIndicatorDuration = 60; // Show typing indicator for 2 seconds
+  const answerAppearFrame = typingIndicatorStartFrame + typingIndicatorDuration;
+
+  // Card positioning (more centered vertically)
+  const cardTop = 550;
+  const modalLeft = (2160 - 720 * UI_SCALE) / 2;
+
+  // Calculate cursor positions
+  const cursorStartX = width - 400;
+  const cursorStartY = 500;
+
+  // P2 badge position in the "Ask:" bar
+  // Card structure: padding 28 + Q1 (60) + margin 24 + P2 response (70) + margin 28 + Ask bar starts
+  // Inside Ask bar: padding 14 + "Ask:" label ~60 + P2 badge position
+  const askBarOffsetFromCardTop = 28 + 60 + 24 + 70 + 28 + 14; // ~224px to Ask bar content
+  const p2BadgeInAskBarX = modalLeft + (28 + 70 + 60 + 90) * UI_SCALE; // Left padding + "Ask:" + "Everyone" + gap + P2 center
+  const p2BadgeY = cardTop + (askBarOffsetFromCardTop * UI_SCALE);
+
+  // Input field position
+  const inputOffsetFromCardTop = 28 + 60 + 24 + 70 + 28 + 60 + 14; // ~284px unscaled
+  const inputX = modalLeft + (310 * UI_SCALE); // Center of input field
+  const inputY = cardTop + (inputOffsetFromCardTop * UI_SCALE);
+
+  // Cursor movement animations
+  const moveToP2Progress = spring({
+    frame: Math.max(0, localFrame - cursorAppearDelay),
+    fps,
+    config: { damping: 25, stiffness: 180 },
+    durationInFrames: cursorMoveToP2Duration,
+  });
+
+  const moveToInputProgress = spring({
+    frame: Math.max(0, localFrame - (clickP2Frame + pauseAfterClickDuration)),
+    fps,
+    config: { damping: 25, stiffness: 180 },
+    durationInFrames: moveToInputDuration,
+  });
+
+  // Determine cursor state
+  let cursorX = cursorStartX;
+  let cursorY = cursorStartY;
+  let cursorType: "arrow" | "hand" = "arrow";
+  let clicking = false;
+  let cursorVisible = localFrame >= cursorAppearDelay && localFrame < startTypingFrame + typingDuration + 10;
+
+  if (localFrame < clickP2Frame) {
+    // Moving to P2 badge in Ask bar
+    cursorX = interpolate(moveToP2Progress, [0, 1], [cursorStartX, p2BadgeInAskBarX]);
+    cursorY = interpolate(moveToP2Progress, [0, 1], [cursorStartY, p2BadgeY]);
+    cursorType = moveToP2Progress > 0.7 ? "hand" : "arrow";
+  } else if (localFrame === clickP2Frame) {
+    // Clicking P2 badge
+    cursorX = p2BadgeInAskBarX;
+    cursorY = p2BadgeY;
+    cursorType = "hand";
+    clicking = true;
+  } else if (localFrame < clickP2Frame + pauseAfterClickDuration) {
+    // Pause on P2 badge after click
+    cursorX = p2BadgeInAskBarX;
+    cursorY = p2BadgeY;
+    cursorType = "hand";
+  } else if (localFrame < clickInputFrame) {
+    // Moving to input field
+    cursorX = interpolate(moveToInputProgress, [0, 1], [p2BadgeInAskBarX, inputX]);
+    cursorY = interpolate(moveToInputProgress, [0, 1], [p2BadgeY, inputY]);
+    cursorType = moveToInputProgress > 0.6 ? "hand" : "arrow";
+  } else if (localFrame === clickInputFrame) {
+    // Clicking input field
+    cursorX = inputX;
+    cursorY = inputY;
+    cursorType = "hand";
+    clicking = true;
+  } else if (localFrame < startTypingFrame + typingDuration + 10) {
+    // At input field (typing and after)
+    cursorX = inputX;
+    cursorY = inputY;
+    cursorType = "arrow";
+  }
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: COLORS.purpleLight }}>
+      {/* Headline */}
+      <div
+        style={{
+          position: "absolute",
+          top: 64 * UI_SCALE,
+          left: 50 * UI_SCALE,
+          transform: `scale(${UI_SCALE})`,
+          transformOrigin: "top left",
+        }}
+      >
+        <AnimatedHeadline
+          text="Ask them why..."
+          color={COLORS.purpleDark}
+          delay={animationDelay}
+        />
+      </div>
+
+      {/* Interactive Card */}
+      <div
+        style={{
+          position: "absolute",
+          top: cardTop,
+          left: "50%",
+          transform: `translateX(-50%) scale(${UI_SCALE})`,
+          transformOrigin: "top center",
+        }}
+      >
+        <InteractiveAskCard
+          animationDelay={-20}
+          cursorFrame={localFrame}
+          clickP2Frame={clickP2Frame}
+          clickInputFrame={clickInputFrame}
+          startTypingFrame={startTypingFrame}
+          typingDuration={typingDuration}
+          typingIndicatorStartFrame={typingIndicatorStartFrame}
+          typingIndicatorDuration={typingIndicatorDuration}
+          answerAppearFrame={answerAppearFrame}
+        />
+      </div>
+
+      {/* Animated cursor */}
+      {cursorVisible && <MacCursor x={cursorX} y={cursorY} clicking={clicking} type={cursorType} />}
+    </AbsoluteFill>
+  );
+};
+
+// Slide 5: Bar Chart Comparison (from Figma: node-id=524-5952)
+const Slide5 = ({ animationDelay = 0 }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  const slideStartFrame = 4 * SLIDE_DURATION; // Slide 5 starts at 480 frames
+  const localFrame = frame - slideStartFrame;
+
+  // Animation timing
+  const headlineDelay = animationDelay + 5;
+  const bar1Delay = headlineDelay + 25;
+  const bar2Delay = bar1Delay + 12;
+  const bar3Delay = bar2Delay + 12;
+  const logoDelay = bar3Delay + 30;
+
+  // Spring animations
+  const headlineProgress = spring({
+    frame: Math.max(0, localFrame - headlineDelay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  const bar1Progress = spring({
+    frame: Math.max(0, localFrame - bar1Delay),
+    fps,
+    config: { damping: 30, stiffness: 100 },
+  });
+
+  const bar2Progress = spring({
+    frame: Math.max(0, localFrame - bar2Delay),
+    fps,
+    config: { damping: 30, stiffness: 100 },
+  });
+
+  const bar3Progress = spring({
+    frame: Math.max(0, localFrame - bar3Delay),
+    fps,
+    config: { damping: 30, stiffness: 100 },
+  });
+
+  const logoProgress = spring({
+    frame: Math.max(0, localFrame - logoDelay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  // Bar data with exact Figma measurements (unscaled)
+  const bars = [
+    {
+      label: "ChatGPT",
+      subtitle: "in seconds",
+      displayValue: "55%",
+      color: "#e4ddfd",
+      textColor: "#2a0698",
+      progress: bar1Progress,
+      hasIcon: true,
+      barWidth: 244.676,
+      barHeight: 116.082,
+      percentLeft: 21.68,
+      percentTop: 19.97,
+    },
+    {
+      label: "Traditional Research",
+      subtitle: "in 6-8 weeks",
+      displayValue: "~94.5%*",
+      color: "#e5defe",
+      textColor: "#2a0698",
+      progress: bar2Progress,
+      hasIcon: false,
+      barWidth: 277.622,
+      barHeight: 259.114,
+      percentLeft: 13.24,
+      percentTop: 15,
+    },
+    {
+      label: "Electric Twin",
+      subtitle: "In seconds",
+      displayValue: "95%",
+      color: "#2a0698",
+      textColor: COLORS.white,
+      progress: bar3Progress,
+      hasIcon: false,
+      barWidth: 272.48,
+      barHeight: 263.444,
+      percentLeft: 20.85,
+      percentTop: 19.33,
+    },
+  ];
+
+  // Chart dimensions from Figma (unscaled)
+  const chartContainerWidth = 880;
+  const chartContainerHeight = 403.16;
+  const barsTop = 32.67;
+  const barsLeft = 56.3;
+  const maxBarHeight = 270; // Visual height for bar container
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: COLORS.white }}>
+      {/* Headline - from Figma */}
+      <div
+        style={{
+          position: "absolute",
+          top: 48 * UI_SCALE,
+          left: 48 * UI_SCALE,
+          transform: `scale(${UI_SCALE})`,
+          transformOrigin: "top left",
+          width: 1000,
+          opacity: headlineProgress,
+        }}
+      >
+        <div
+          style={{
+            fontFamily: CABINET_FONT,
+            fontSize: 72,
+            fontWeight: 700,
+            color: COLORS.purpleDark,
+            lineHeight: 0.9,
+            letterSpacing: "-2.16px",
+            transform: `translateY(${interpolate(headlineProgress, [0, 1], [20, 0])}px)`,
+          }}
+        >
+          <p style={{ margin: 0, marginBottom: 0 }}>Not ChatGPT guessing.</p>
+          <p style={{ margin: 0 }}>
+            Real data.{" "}
+            <br />
+            Validated accuracy.
+          </p>
+        </div>
+      </div>
+
+      {/* Chart Container - Exact Figma layout */}
+      <div
+        style={{
+          position: "absolute",
+          top: "50%",
+          left: "50%",
+          transform: `translate(-50%, calc(-50% + ${55.58 * UI_SCALE}px)) scale(${UI_SCALE})`,
+          transformOrigin: "center center",
+          width: chartContainerWidth,
+          height: chartContainerHeight,
+        }}
+      >
+        {/* Y-axis labels */}
+        <p
+          style={{
+            position: "absolute",
+            left: 15.5,
+            top: 1.39,
+            fontFamily: interFont,
+            fontSize: 12.139,
+            fontWeight: 400,
+            color: "#000000",
+            opacity: 0.5,
+            textAlign: "center",
+            lineHeight: 1.25,
+            margin: 0,
+          }}
+        >
+          100%
+        </p>
+        <p
+          style={{
+            position: "absolute",
+            left: 24.99,
+            top: 296.11,
+            fontFamily: interFont,
+            fontSize: 12.139,
+            fontWeight: 400,
+            color: "#000000",
+            opacity: 0.5,
+            textAlign: "center",
+            lineHeight: 1.25,
+            margin: 0,
+          }}
+        >
+          0%
+        </p>
+
+        {/* Grid lines */}
+        <div
+          style={{
+            position: "absolute",
+            left: 57,
+            top: 0,
+            width: 801.453,
+            height: 1,
+            backgroundColor: "#000000",
+            opacity: 0.2,
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            left: 56.3,
+            top: 136.24,
+            width: 823.697,
+            height: 1,
+            backgroundColor: "#000000",
+            opacity: 0.1,
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            left: 56.3,
+            top: 303.76,
+            width: 823.697,
+            height: 1,
+            backgroundColor: "#000000",
+            opacity: 0.1,
+          }}
+        />
+
+        {/* Bars container */}
+        <div
+          style={{
+            position: "absolute",
+            left: barsLeft,
+            top: barsTop,
+            display: "flex",
+            alignItems: "flex-end",
+            gap: 14,
+            height: maxBarHeight,
+          }}
+        >
+          {bars.map((bar) => {
+            const animatedHeight = bar.barHeight * bar.progress;
+
+            return (
+              <div
+                key={bar.label}
+                style={{
+                  width: bar.barWidth,
+                  height: maxBarHeight,
+                  position: "relative",
+                  display: "flex",
+                  alignItems: "flex-end",
+                }}
+              >
+                {/* Bar */}
+                <div
+                  style={{
+                    width: "100%",
+                    height: animatedHeight,
+                    backgroundColor: bar.color,
+                    borderRadius: 5.202,
+                    position: "relative",
+                  }}
+                >
+                  {/* Percentage inside bar */}
+                  {bar.progress > 0.3 && (
+                    <p
+                      style={{
+                        position: "absolute",
+                        left: bar.percentLeft,
+                        top: bar.percentTop,
+                        fontFamily: interFont,
+                        fontSize: 44.487,
+                        fontWeight: 500,
+                        color: bar.textColor,
+                        lineHeight: 1,
+                        letterSpacing: "-1.3346px",
+                        margin: 0,
+                        opacity: interpolate(bar.progress, [0.3, 0.6], [0, 1], {
+                          extrapolateRight: "clamp",
+                        }),
+                      }}
+                    >
+                      {bar.displayValue}
+                    </p>
+                  )}
+                </div>
+
+                {/* Labels below bar */}
+                <div
+                  style={{
+                    position: "absolute",
+                    top: maxBarHeight + 16,
+                    left: 0,
+                    width: "100%",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                >
+                  {/* Label with optional icon */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                      justifyContent: "center",
+                    }}
+                  >
+                    {bar.hasIcon && (
+                      <svg width="35" height="35" viewBox="0 0 24 24" fill="none">
+                        <circle cx="12" cy="12" r="10" stroke="#000000" strokeWidth="1.5" />
+                        <path
+                          d="M12 6v6l4 4"
+                          stroke="#000000"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    )}
+                    <p
+                      style={{
+                        fontFamily: interFont,
+                        fontSize: 22.243,
+                        fontWeight: 400,
+                        color: "#000000",
+                        letterSpacing: "-0.6673px",
+                        lineHeight: 1,
+                        margin: 0,
+                        textAlign: "center",
+                      }}
+                    >
+                      {bar.label}
+                    </p>
+                  </div>
+
+                  {/* Subtitle */}
+                  <p
+                    style={{
+                      fontFamily: interFont,
+                      fontSize: 22.243,
+                      fontWeight: 500,
+                      color: "#000000",
+                      letterSpacing: "-0.6673px",
+                      opacity: 0.5,
+                      lineHeight: 1,
+                      margin: 0,
+                      textAlign: "center",
+                    }}
+                  >
+                    {bar.subtitle}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Electric Twin Logo - from public folder */}
+      <div
+        style={{
+          position: "absolute",
+          bottom: 186,
+          left: "50%",
+          transform: `translateX(-50%)`,
+          opacity: logoProgress,
+        }}
+      >
+        <img
+          src="staticFile://public/ET-logo-indigo.png"
+          alt="Electric Twin"
+          style={{
+            height: 37.857 * UI_SCALE,
+            width: "auto",
+          }}
+        />
+      </div>
+    </AbsoluteFill>
+  );
+};
 
 // Main Component with Swipe Transitions
 export const FocusGroupsSwipe: React.FC = () => {
@@ -1477,8 +2103,7 @@ export const FocusGroupsSwipe: React.FC = () => {
     loadCabinetGrotesk();
   }, []);
 
-  const slides = [Slide1, Slide2, Slide3, Slide4];
-  const totalSlides = slides.length;
+  const slides = [Slide1, Slide2, Slide3, Slide4, Slide5];
 
   // Calculate current slide and transition progress
   const getSlideProgress = (slideIndex: number) => {
