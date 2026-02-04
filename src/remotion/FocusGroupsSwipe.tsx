@@ -4,6 +4,8 @@ import {
   spring,
   useVideoConfig,
   interpolate,
+  staticFile,
+  Img,
 } from "remotion";
 import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
 import { useEffect } from "react";
@@ -50,7 +52,10 @@ const COLORS = {
 const UI_SCALE = 2.4;
 
 // Scene durations (in frames at 30fps)
-const SLIDE_DURATION = 120; // 4 seconds per slide
+const SLIDE_DURATION = 180; // 6 seconds per slide (default) - includes 2s rest
+const SLIDE_4_DURATION = 460; // ~15.3 seconds for Slide 4 with all interactions + 2s rest
+const SLIDE_5_DURATION = 960; // 32 seconds for Slide 5 to show bar animations + 2s rest
+const SLIDE_6_DURATION = 240; // 8 seconds for Slide 6 with cursor animation + 2s rest
 const TRANSITION_DURATION = 20; // ~0.67 seconds for swipe
 
 // Spring configurations
@@ -820,9 +825,12 @@ const InteractiveAskCard = ({
   clickInputFrame = 0,
   startTypingFrame = 0,
   typingDuration = 50,
+  thinkingStartFrame = 0,
+  thinkingDuration = 40,
   typingIndicatorStartFrame = 0,
   typingIndicatorDuration = 60,
-  answerAppearFrame = 0,
+  answerStreamStartFrame = 0,
+  answerStreamDuration = 90,
 }: {
   animationDelay?: number;
   cursorFrame?: number;
@@ -830,9 +838,12 @@ const InteractiveAskCard = ({
   clickInputFrame?: number;
   startTypingFrame?: number;
   typingDuration?: number;
+  thinkingStartFrame?: number;
+  thinkingDuration?: number;
   typingIndicatorStartFrame?: number;
   typingIndicatorDuration?: number;
-  answerAppearFrame?: number;
+  answerStreamStartFrame?: number;
+  answerStreamDuration?: number;
 }) => {
   const frame = cursorFrame;
   const { fps } = useVideoConfig();
@@ -864,21 +875,41 @@ const InteractiveAskCard = ({
   // Question has been sent
   const questionSent = frame >= startTypingFrame + typingDuration;
 
+  // Thinking indicator (pause before typing)
+  const showThinkingIndicator = frame >= thinkingStartFrame && frame < typingIndicatorStartFrame;
+  const thinkingProgress = spring({
+    frame: Math.max(0, frame - thinkingStartFrame),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
   // Typing indicator (Messages/WhatsApp style)
-  const showTypingIndicator = frame >= typingIndicatorStartFrame && frame < answerAppearFrame;
+  const showTypingIndicator = frame >= typingIndicatorStartFrame && frame < answerStreamStartFrame;
   const typingIndicatorProgress = spring({
     frame: Math.max(0, frame - typingIndicatorStartFrame),
     fps,
     config: SPRING_CONFIGS.smooth,
   });
 
-  // New answer appears
-  const showNewAnswer = frame >= answerAppearFrame;
-  const newAnswerProgress = spring({
-    frame: Math.max(0, frame - answerAppearFrame),
+  // Answer streaming in character by character
+  const showAnswer = frame >= answerStreamStartFrame;
+  const answerProgress = spring({
+    frame: Math.max(0, frame - answerStreamStartFrame),
     fps,
     config: SPRING_CONFIGS.smooth,
   });
+
+  // Character-by-character streaming
+  const answerText = "It kept telling me I slept badly. Now I sleep badly and I have proof. Honestly, it just made me more anxious about sleep, which made the problem worse.";
+  const streamProgress = interpolate(
+    frame,
+    [answerStreamStartFrame, answerStreamStartFrame + answerStreamDuration],
+    [0, 1],
+    { extrapolateRight: "clamp" }
+  );
+  const streamedLength = Math.floor(streamProgress * answerText.length);
+  const streamedText = answerText.substring(0, streamedLength);
+  const isStreaming = frame >= answerStreamStartFrame && frame < answerStreamStartFrame + answerStreamDuration;
 
   return (
     <div
@@ -890,185 +921,251 @@ const InteractiveAskCard = ({
         padding: 28,
         boxShadow: "0 8px 32px rgba(0,0,0,0.12)",
         width: 620,
+        display: "flex",
+        flexDirection: "column",
       }}
     >
-      {/* Q1 */}
-      <div style={{ backgroundColor: "#f5f5f5", borderRadius: 14, padding: "18px 22px", marginBottom: 24 }}>
-        <span style={{ fontFamily: interFont, fontSize: 17, fontWeight: 500, color: COLORS.textDark }}>
-          Q1. Are you doing Dry January?
-        </span>
-      </div>
-
-      {/* P2's first response */}
-      <div style={{ display: "flex", gap: 14, marginBottom: 28 }}>
-        <ParticipantBadge label="P2" size={42} />
-        <p style={{ fontFamily: interFont, fontSize: 17, color: COLORS.textDark, lineHeight: 1.6, margin: 0 }}>
-          I'm giving it a go this year, actually. At my age, I think it's important to look after yourself where you can.
-        </p>
-      </div>
-
-      {/* Ask bar */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 14,
-          padding: "14px 20px",
-          backgroundColor: "#f9f9f9",
-          borderRadius: 14,
-          marginBottom: 14,
-        }}
-      >
-        <span style={{ fontFamily: interFont, fontSize: 16, color: COLORS.textMuted }}>Ask:</span>
-        <div style={{ display: "flex", gap: 8 }}>
-          {["Everyone", "P1", "P2", "P3"].map((p, i) => {
-            const isP2 = p === "P2";
-            const isSelected = isP2 && p2Selected;
-            return (
-              <span
-                key={p}
-                style={{
-                  fontFamily: interFont,
-                  fontSize: 15,
-                  fontWeight: 500,
-                  color: isSelected ? COLORS.white : i === 0 && !p2Selected ? COLORS.white : COLORS.textDark,
-                  backgroundColor: isSelected
-                    ? COLORS.p2Badge
-                    : i === 0 && !p2Selected
-                    ? COLORS.textDark
-                    : "transparent",
-                  border: isSelected || (i === 0 && !p2Selected) ? "none" : `1px solid ${COLORS.cardBorder}`,
-                  padding: "8px 16px",
-                  borderRadius: 20,
-                  transition: "all 150ms ease",
-                }}
-              >
-                {p}
-              </span>
-            );
-          })}
+      {/* Conversation area - grows with content */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 24, marginBottom: 24 }}>
+        {/* Q1 */}
+        <div style={{ backgroundColor: "#f5f5f5", borderRadius: 14, padding: "18px 22px" }}>
+          <span style={{ fontFamily: interFont, fontSize: 17, fontWeight: 500, color: COLORS.textDark }}>
+            Q1. Are you doing Dry January?
+          </span>
         </div>
-      </div>
 
-      {/* Input field */}
-      <div
-        style={{
-          padding: "14px 18px",
-          border: `1px solid ${inputFocused && !questionSent ? COLORS.purple : COLORS.cardBorder}`,
-          borderRadius: 14,
-          minHeight: 48,
-          transition: "border-color 200ms ease",
-        }}
-      >
-        {typedText && !questionSent ? (
-          <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textDark }}>
-            {typedText}
-            {isTyping && (
-              <span
+        {/* P2's first response */}
+        <div style={{ display: "flex", gap: 14 }}>
+          <ParticipantBadge label="P2" size={42} />
+          <p style={{ fontFamily: interFont, fontSize: 17, color: COLORS.textDark, lineHeight: 1.6, margin: 0 }}>
+            I'm giving it a go this year, actually. At my age, I think it's important to look after yourself where you can.
+          </p>
+        </div>
+
+        {/* Q2 appears after question is sent */}
+        {questionSent && (
+          <div
+            style={{
+              backgroundColor: "#f5f5f5",
+              borderRadius: 14,
+              padding: "18px 22px",
+              opacity: interpolate(frame, [startTypingFrame + typingDuration, startTypingFrame + typingDuration + 10], [0, 1], {
+                extrapolateRight: "clamp",
+              }),
+            }}
+          >
+            <span style={{ fontFamily: interFont, fontSize: 17, fontWeight: 500, color: COLORS.textDark }}>
+              Q2. Why did you stop using the sleep tracker?
+            </span>
+          </div>
+        )}
+
+        {/* Thinking indicator - "P2 is thinking..." */}
+        {showThinkingIndicator && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 14,
+              opacity: thinkingProgress,
+              transform: `translateY(${interpolate(thinkingProgress, [0, 1], [10, 0])}px)`,
+            }}
+          >
+            <ParticipantBadge label="P2" size={42} />
+            <div
+              style={{
+                backgroundColor: "#f9f9f9",
+                borderRadius: 18,
+                padding: "12px 16px",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textMuted, fontStyle: "italic" }}>
+                thinking...
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Typing indicator - Messages/WhatsApp style with animated dots */}
+        {showTypingIndicator && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 14,
+              opacity: typingIndicatorProgress,
+              transform: `translateY(${interpolate(typingIndicatorProgress, [0, 1], [10, 0])}px)`,
+            }}
+          >
+            <ParticipantBadge label="P2" size={42} />
+            <div
+              style={{
+                backgroundColor: "#f0f0f0",
+                borderRadius: 18,
+                padding: "12px 16px",
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                position: "relative",
+                overflow: "hidden",
+              }}
+            >
+              {/* Shimmer effect background */}
+              <div
                 style={{
-                  display: "inline-block",
-                  width: 2,
-                  height: 18,
-                  backgroundColor: COLORS.textDark,
-                  marginLeft: 2,
-                  animation: "blink 1s step-end infinite",
+                  position: "absolute",
+                  top: 0,
+                  left: -100,
+                  right: 0,
+                  bottom: 0,
+                  background: "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.6) 50%, transparent 100%)",
+                  transform: `translateX(${interpolate(frame % 60, [0, 60], [0, 200])}px)`,
                 }}
               />
-            )}
-          </span>
-        ) : (
-          <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textMuted }}>
-            Ask the group follow up questions
-          </span>
+              {/* Three animated dots */}
+              <div
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  backgroundColor: "#999",
+                  opacity: interpolate(frame % 30, [0, 10], [0.4, 1], { extrapolateRight: "clamp" }),
+                }}
+              />
+              <div
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  backgroundColor: "#999",
+                  opacity: interpolate((frame + 10) % 30, [0, 10], [0.4, 1], { extrapolateRight: "clamp" }),
+                }}
+              />
+              <div
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  backgroundColor: "#999",
+                  opacity: interpolate((frame + 20) % 30, [0, 10], [0.4, 1], { extrapolateRight: "clamp" }),
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* P2's answer streaming in character by character */}
+        {showAnswer && (
+          <div
+            style={{
+              display: "flex",
+              gap: 14,
+              opacity: answerProgress,
+              transform: `translateY(${interpolate(answerProgress, [0, 1], [10, 0])}px)`,
+            }}
+          >
+            <ParticipantBadge label="P2" size={42} />
+            <p style={{ fontFamily: interFont, fontSize: 17, color: COLORS.textDark, lineHeight: 1.6, margin: 0 }}>
+              {streamedText}
+              {isStreaming && (
+                <span
+                  style={{
+                    display: "inline-block",
+                    width: 2,
+                    height: 20,
+                    backgroundColor: COLORS.textDark,
+                    marginLeft: 2,
+                    opacity: 0.6,
+                    animation: "blink 1s step-end infinite",
+                  }}
+                />
+              )}
+            </p>
+          </div>
         )}
       </div>
 
-      {/* Typing indicator - Messages/WhatsApp style */}
-      {showTypingIndicator && (
+      {/* Bottom input area - stays at bottom */}
+      <div style={{ marginTop: "auto" }}>
+        {/* Ask bar */}
         <div
           style={{
             display: "flex",
-            alignItems: "flex-start",
+            alignItems: "center",
             gap: 14,
-            marginTop: 24,
-            opacity: typingIndicatorProgress,
-            transform: `translateY(${interpolate(typingIndicatorProgress, [0, 1], [10, 0])}px)`,
+            padding: "14px 20px",
+            backgroundColor: "#f9f9f9",
+            borderRadius: 14,
+            marginBottom: 14,
           }}
         >
-          <ParticipantBadge label="P2" size={42} />
-          <div
-            style={{
-              backgroundColor: "#f0f0f0",
-              borderRadius: 18,
-              padding: "12px 16px",
-              display: "flex",
-              alignItems: "center",
-              gap: 4,
-              position: "relative",
-              overflow: "hidden",
-            }}
-          >
-            {/* Shimmer effect background */}
-            <div
-              style={{
-                position: "absolute",
-                top: 0,
-                left: -100,
-                right: 0,
-                bottom: 0,
-                background: "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.6) 50%, transparent 100%)",
-                transform: `translateX(${interpolate(frame % 60, [0, 60], [0, 200])}px)`,
-              }}
-            />
-            {/* Three dots */}
-            <div
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                backgroundColor: "#999",
-                opacity: interpolate(frame % 30, [0, 10], [0.4, 1], { extrapolateRight: "clamp" }),
-              }}
-            />
-            <div
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                backgroundColor: "#999",
-                opacity: interpolate((frame + 10) % 30, [0, 10], [0.4, 1], { extrapolateRight: "clamp" }),
-              }}
-            />
-            <div
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                backgroundColor: "#999",
-                opacity: interpolate((frame + 20) % 30, [0, 10], [0.4, 1], { extrapolateRight: "clamp" }),
-              }}
-            />
+          <span style={{ fontFamily: interFont, fontSize: 16, color: COLORS.textMuted }}>Ask:</span>
+          <div style={{ display: "flex", gap: 8 }}>
+            {["Everyone", "P1", "P2", "P3"].map((p, i) => {
+              const isP2 = p === "P2";
+              const isSelected = isP2 && p2Selected;
+              return (
+                <span
+                  key={p}
+                  style={{
+                    fontFamily: interFont,
+                    fontSize: 15,
+                    fontWeight: 500,
+                    color: isSelected ? COLORS.white : i === 0 && !p2Selected ? COLORS.white : COLORS.textDark,
+                    backgroundColor: isSelected
+                      ? COLORS.p2Badge
+                      : i === 0 && !p2Selected
+                      ? COLORS.textDark
+                      : "transparent",
+                    border: isSelected || (i === 0 && !p2Selected) ? "none" : `1px solid ${COLORS.cardBorder}`,
+                    padding: "8px 16px",
+                    borderRadius: 20,
+                    transition: "all 150ms ease",
+                  }}
+                >
+                  {p}
+                </span>
+              );
+            })}
           </div>
         </div>
-      )}
 
-      {/* New answer from P2 */}
-      {showNewAnswer && (
+        {/* Input field */}
         <div
           style={{
-            display: "flex",
-            gap: 14,
-            marginTop: 24,
-            opacity: newAnswerProgress,
-            transform: `translateY(${interpolate(newAnswerProgress, [0, 1], [10, 0])}px)`,
+            padding: "14px 18px",
+            border: `1px solid ${inputFocused && !questionSent ? COLORS.purple : COLORS.cardBorder}`,
+            borderRadius: 14,
+            minHeight: 48,
+            transition: "border-color 200ms ease",
           }}
         >
-          <ParticipantBadge label="P2" size={42} />
-          <p style={{ fontFamily: interFont, fontSize: 17, color: COLORS.textDark, lineHeight: 1.6, margin: 0 }}>
-            It kept telling me I slept badly. Now I sleep badly <em>and</em> I have proof. Honestly, it just made me more anxious about sleep, which made the problem worse.
-          </p>
+          {typedText && !questionSent ? (
+            <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textDark }}>
+              {typedText}
+              {isTyping && (
+                <span
+                  style={{
+                    display: "inline-block",
+                    width: 2,
+                    height: 18,
+                    backgroundColor: COLORS.textDark,
+                    marginLeft: 2,
+                    animation: "blink 1s step-end infinite",
+                  }}
+                />
+              )}
+            </span>
+          ) : (
+            <span style={{ fontFamily: interFont, fontSize: 15, color: COLORS.textMuted }}>
+              Ask the group follow up questions
+            </span>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 };
@@ -1207,7 +1304,7 @@ const Slide1 = ({ animationDelay = 0 }: { animationDelay?: number }) => (
     <div
       style={{
         position: "absolute",
-        top: 48 * UI_SCALE,
+        top: 96 * UI_SCALE,
         left: 48 * UI_SCALE,
         transform: `scale(${UI_SCALE})`,
         transformOrigin: "top left",
@@ -1378,7 +1475,7 @@ const Slide2 = ({ animationDelay = 0 }: { animationDelay?: number }) => {
       <div
         style={{
           position: "absolute",
-          top: 64 * UI_SCALE,
+          top: 112 * UI_SCALE,
           left: 50 * UI_SCALE,
           right: 50 * UI_SCALE,
           transform: `scale(${UI_SCALE})`,
@@ -1536,7 +1633,7 @@ const Slide3 = ({ animationDelay = 0 }: { animationDelay?: number }) => {
       <div
         style={{
           position: "absolute",
-          top: 64 * UI_SCALE,
+          top: 112 * UI_SCALE,
           left: 50 * UI_SCALE,
           transform: `scale(${UI_SCALE})`,
           transformOrigin: "top left",
@@ -1596,10 +1693,13 @@ const Slide4 = ({ animationDelay = 0 }: { animationDelay?: number }) => {
   const moveToInputDuration = 25;
   const clickInputFrame = clickP2Frame + pauseAfterClickDuration + moveToInputDuration;
   const startTypingFrame = clickInputFrame + 5; // Small delay after clicking input
-  const typingDuration = 60; // Typing animation duration (increased for more time)
-  const typingIndicatorStartFrame = startTypingFrame + typingDuration + 15; // Show "Typing..." after question is sent
-  const typingIndicatorDuration = 60; // Show typing indicator for 2 seconds
-  const answerAppearFrame = typingIndicatorStartFrame + typingIndicatorDuration;
+  const typingDuration = 60; // Typing the question duration
+  const thinkingStartFrame = startTypingFrame + typingDuration + 10; // P2 thinks after question is sent
+  const thinkingDuration = 45; // Thinking time
+  const typingIndicatorStartFrame = thinkingStartFrame + thinkingDuration; // Then starts typing
+  const typingIndicatorDuration = 50; // Show typing indicator
+  const answerStreamStartFrame = typingIndicatorStartFrame + typingIndicatorDuration; // Then answer streams in
+  const answerStreamDuration = 120; // Streaming answer duration (longer for character-by-character)
 
   // Card positioning (more centered vertically)
   const cardTop = 550;
@@ -1683,7 +1783,7 @@ const Slide4 = ({ animationDelay = 0 }: { animationDelay?: number }) => {
       <div
         style={{
           position: "absolute",
-          top: 64 * UI_SCALE,
+          top: 112 * UI_SCALE,
           left: 50 * UI_SCALE,
           transform: `scale(${UI_SCALE})`,
           transformOrigin: "top left",
@@ -1713,9 +1813,12 @@ const Slide4 = ({ animationDelay = 0 }: { animationDelay?: number }) => {
           clickInputFrame={clickInputFrame}
           startTypingFrame={startTypingFrame}
           typingDuration={typingDuration}
+          thinkingStartFrame={thinkingStartFrame}
+          thinkingDuration={thinkingDuration}
           typingIndicatorStartFrame={typingIndicatorStartFrame}
           typingIndicatorDuration={typingIndicatorDuration}
-          answerAppearFrame={answerAppearFrame}
+          answerStreamStartFrame={answerStreamStartFrame}
+          answerStreamDuration={answerStreamDuration}
         />
       </div>
 
@@ -1730,15 +1833,15 @@ const Slide5 = ({ animationDelay = 0 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const slideStartFrame = 4 * SLIDE_DURATION; // Slide 5 starts at 480 frames
+  const slideStartFrame = 3 * SLIDE_DURATION + SLIDE_4_DURATION; // Slide 5 starts after Slide 4 (720 frames)
   const localFrame = frame - slideStartFrame;
 
-  // Animation timing
-  const headlineDelay = animationDelay + 5;
-  const bar1Delay = headlineDelay + 25;
-  const bar2Delay = bar1Delay + 12;
-  const bar3Delay = bar2Delay + 12;
-  const logoDelay = bar3Delay + 30;
+  // Animation timing - bars start soon after headline and stagger quickly
+  const headlineDelay = animationDelay; // Headline animates in immediately with slide
+  const bar1Delay = headlineDelay + 20; // Start bars almost immediately after headline
+  const bar2Delay = bar1Delay + 25; // Quick stagger
+  const bar3Delay = bar2Delay + 25;
+  const logoDelay = bar3Delay + 60; // Logo appears after last bar starts
 
   // Spring animations
   const headlineProgress = spring({
@@ -1750,19 +1853,22 @@ const Slide5 = ({ animationDelay = 0 }) => {
   const bar1Progress = spring({
     frame: Math.max(0, localFrame - bar1Delay),
     fps,
-    config: { damping: 30, stiffness: 100 },
+    config: { damping: 35, stiffness: 70 },
+    durationInFrames: 90, // Longer, more impressive animation
   });
 
   const bar2Progress = spring({
     frame: Math.max(0, localFrame - bar2Delay),
     fps,
-    config: { damping: 30, stiffness: 100 },
+    config: { damping: 35, stiffness: 70 },
+    durationInFrames: 90,
   });
 
   const bar3Progress = spring({
     frame: Math.max(0, localFrame - bar3Delay),
     fps,
-    config: { damping: 30, stiffness: 100 },
+    config: { damping: 35, stiffness: 70 },
+    durationInFrames: 90,
   });
 
   const logoProgress = spring({
@@ -1827,7 +1933,7 @@ const Slide5 = ({ animationDelay = 0 }) => {
       <div
         style={{
           position: "absolute",
-          top: 48 * UI_SCALE,
+          top: 96 * UI_SCALE,
           left: 48 * UI_SCALE,
           transform: `scale(${UI_SCALE})`,
           transformOrigin: "top left",
@@ -2075,21 +2181,159 @@ const Slide5 = ({ animationDelay = 0 }) => {
       <div
         style={{
           position: "absolute",
-          bottom: 186,
+          bottom: 96,
           left: "50%",
           transform: `translateX(-50%)`,
           opacity: logoProgress,
         }}
       >
-        <img
-          src="staticFile://public/ET-logo-indigo.png"
+        <Img
+          src={staticFile("ET-logo-indigo.png")}
           alt="Electric Twin"
           style={{
             height: 37.857 * UI_SCALE,
             width: "auto",
           }}
+          onLoad={() => {
+            console.log('Slide 5 Logo - UI_SCALE:', UI_SCALE, 'Calculated height:', 37.857 * UI_SCALE);
+          }}
         />
       </div>
+    </AbsoluteFill>
+  );
+};
+
+// Slide 6: End Slide with CTA (from Figma: node-id=524-5991)
+const Slide6 = ({ animationDelay = 0 }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  const slideStartFrame = 3 * SLIDE_DURATION + SLIDE_4_DURATION + SLIDE_5_DURATION;
+  const localFrame = frame - slideStartFrame;
+
+  // Animation timing
+  const logoDelay = animationDelay;
+  const headlineDelay = animationDelay + 15;
+  const urlDelay = headlineDelay + 10;
+  const cursorAppearDelay = urlDelay + 20;
+  const cursorMoveDuration = 30;
+  const clickFrame = cursorAppearDelay + cursorMoveDuration + 10;
+
+  // Spring animations for content
+  const logoProgress = spring({
+    frame: Math.max(0, localFrame - logoDelay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  const headlineProgress = spring({
+    frame: Math.max(0, localFrame - headlineDelay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  const urlProgress = spring({
+    frame: Math.max(0, localFrame - urlDelay),
+    fps,
+    config: SPRING_CONFIGS.smooth,
+  });
+
+  // Cursor animation
+  const cursorVisible = localFrame >= cursorAppearDelay;
+  const cursorStartX = 1080 * UI_SCALE - 200;
+  const cursorStartY = 800 * UI_SCALE;
+  const urlCenterX = 1080 * UI_SCALE; // Center of screen
+  const urlCenterY = (1080 / 2 + 70.5) * UI_SCALE; // ElectricTwin.com position
+
+  const cursorMoveProgress = spring({
+    frame: Math.max(0, localFrame - cursorAppearDelay),
+    fps,
+    config: { damping: 20, stiffness: 60 },
+    durationInFrames: cursorMoveDuration,
+  });
+
+  const cursorX = interpolate(cursorMoveProgress, [0, 1], [cursorStartX, urlCenterX]);
+  const cursorY = interpolate(cursorMoveProgress, [0, 1], [cursorStartY, urlCenterY]);
+  const clicking = localFrame >= clickFrame && localFrame < clickFrame + 8;
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: COLORS.purpleDark }}>
+        {/* "Try it now" headline */}
+        <div
+          style={{
+            position: "absolute",
+            top: 406 * UI_SCALE,
+            left: "50%",
+            transform: `translateX(-50%) scale(${UI_SCALE}) translateY(${interpolate(headlineProgress, [0, 1], [20, 0])}px)`,
+            transformOrigin: "center center",
+            opacity: headlineProgress,
+            width: 875,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontFamily: CABINET_FONT,
+              fontSize: 90,
+              fontWeight: 800,
+              color: COLORS.white,
+              lineHeight: 0.9,
+              letterSpacing: "-1.8px",
+            }}
+          >
+            Try it now
+          </div>
+        </div>
+
+        {/* "ElectricTwin.com" URL */}
+        <div
+          style={{
+            position: "absolute",
+            top: 508 * UI_SCALE,
+            left: "50%",
+            transform: `translateX(-50%) scale(${UI_SCALE}) translateY(${interpolate(urlProgress, [0, 1], [20, 0])}px)`,
+            transformOrigin: "center center",
+            opacity: urlProgress,
+            width: 875,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontFamily: CABINET_FONT,
+              fontSize: 90,
+              fontWeight: 400,
+              color: COLORS.purpleLighter,
+              lineHeight: 0.9,
+              letterSpacing: "-2.7px",
+            }}
+          >
+            ElectricTwin.com
+          </div>
+        </div>
+
+        {/* Electric Twin logo at bottom */}
+        <div
+          style={{
+            position: "absolute",
+            left: "50%",
+            transform: "translateX(-50%)",
+            bottom: 96,
+            opacity: logoProgress,
+          }}
+        >
+          <Img
+            src={staticFile("electric-twin-logo-lilac.png")}
+            alt="Electric Twin"
+            style={{
+              height: 37.857 * UI_SCALE,
+              width: "auto",
+            }}
+          />
+        </div>
+
+      {/* Animated cursor */}
+      {cursorVisible && <MacCursor x={cursorX} y={cursorY} clicking={clicking} />}
     </AbsoluteFill>
   );
 };
@@ -2103,12 +2347,32 @@ export const FocusGroupsSwipe: React.FC = () => {
     loadCabinetGrotesk();
   }, []);
 
-  const slides = [Slide1, Slide2, Slide3, Slide4, Slide5];
+  const slides = [Slide1, Slide2, Slide3, Slide4, Slide5, Slide6];
+
+  // Helper to get slide start frame accounting for custom durations
+  const getSlideStartFrame = (slideIndex: number) => {
+    if (slideIndex === 0) return 0;
+    if (slideIndex === 1) return SLIDE_DURATION;
+    if (slideIndex === 2) return 2 * SLIDE_DURATION;
+    if (slideIndex === 3) return 3 * SLIDE_DURATION;
+    if (slideIndex === 4) return 3 * SLIDE_DURATION + SLIDE_4_DURATION;
+    if (slideIndex === 5) return 3 * SLIDE_DURATION + SLIDE_4_DURATION + SLIDE_5_DURATION;
+    return 0;
+  };
+
+  // Helper to get slide duration
+  const getSlideDuration = (slideIndex: number) => {
+    if (slideIndex === 3) return SLIDE_4_DURATION;
+    if (slideIndex === 4) return SLIDE_5_DURATION;
+    if (slideIndex === 5) return SLIDE_6_DURATION;
+    return SLIDE_DURATION;
+  };
 
   // Calculate current slide and transition progress
   const getSlideProgress = (slideIndex: number) => {
-    const slideStart = slideIndex * SLIDE_DURATION;
-    const slideEnd = slideStart + SLIDE_DURATION;
+    const slideStart = getSlideStartFrame(slideIndex);
+    const slideDuration = getSlideDuration(slideIndex);
+    const slideEnd = slideStart + slideDuration;
 
     // Before this slide
     if (frame < slideStart - TRANSITION_DURATION) {
